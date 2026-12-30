@@ -422,6 +422,9 @@ extern "C"
      * requested) is still applied, the rest is not; PB_ERROR_COMMUNICATION
      * instead if that auto mode off or switch off fails (auto mode may be off
      * already).
+     * PinsBox / PinsBox Mini: enabled with power 0 is reported as on, but the
+     * heater switch is off; a later power change switches it on again. PinsBox:
+     * after a restart of the process such a port is off.
      * PinsBox / PinsBox Mini: auto mode on/off is bumpless. Switching auto mode
      * off keeps the duty the regulation had last (read the configuration again
      * for it). Switching it on keeps the current output as the hold value (see

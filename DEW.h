@@ -54,14 +54,14 @@ namespace PowerBox
              * reported */
             void update(float dewPoint, float threshold, int dataInterval = 3);
 
-            void enable(void) { this->bts_->enable(); }
-            void disable(void) { this->bts_->disable(); }
-            void toggle(void) { this->bts_->toggle(); }
+            /* Power 0 switches the heater off as well, but the port stays logically
+             * on (getState() = 1), so a following power change takes effect. This
+             * is not kept over a restart of the process: the port is off then. */
             void setState(uint8_t state, uint8_t dc);
             void setAutoMode(uint8_t mode);
 
             uint16_t getCurrent_mA(void) const { return this->bts_->getCurrent_mA(); }
-            uint8_t getState(void) const { return this->bts_->getState(); }
+            uint8_t getState(void) const { return (this->on_zero_ || this->bts_->getState() != 0) ? 1 : 0; }
             uint8_t getAutoMode(void) const { return this->auto_mode_; }
             uint8_t getDutyCycle(void) const;
             uint8_t getOverCurrent(void) const { return this->bts_->getOverCurrent(); }
@@ -75,6 +75,7 @@ namespace PowerBox
 
         private:
             void setState_(uint8_t state, uint8_t dutyCycle);
+            void stopHeating_(void);
             bool initPwm_(bool wait);
             bool retryPwm_(void);
 
@@ -86,6 +87,7 @@ namespace PowerBox
             PWM* pwm_;
 
             bool auto_mode_;
+            bool on_zero_;      // switched on with power 0: the heater switch is off
 
             /* PWM channel set up (taken over or initialized); without it the
              * heater switch is never turned on. A failed setup is retried while

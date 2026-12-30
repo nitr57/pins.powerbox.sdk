@@ -35,6 +35,7 @@ namespace PowerBox
         this->gpio_ = &gpio;
         this->mcp_ = &mcp;
         this->auto_mode_ = false;
+        this->on_zero_ = false;
         this->pwm_ok_ = false;
         this->avg_duty_ = 0.f;
         this->holding_ = false;
@@ -114,6 +115,13 @@ namespace PowerBox
         if(keep)
         {
             this->pwm_ok_ = true;
+
+            // Duty 0 or a stopped channel (an earlier version stopped it at duty 0,
+            // which may have left the pin high): run it at duty 0, heater switch off
+            if(this->appliedDuty_() <= 0.f)
+            {
+                this->setState_(this->bts_->getState(), 0);
+            }
             this->auto_mode_ = mode;
 
             // A taken over heater runs on with its duty
@@ -360,11 +368,10 @@ namespace PowerBox
         this->bts_->measureCurrent(this->appliedDuty_(), SenseMode::ON_PHASE);
 
         // Over current, but the switch-off failed (retried every measurement):
-        // stop the low-side PWM, so no current flows through the heater
+        // duty 0, so no current flows through the heater
         if(this->bts_->getOverCurrent() && this->bts_->getState() && this->pwm_ok_)
         {
-            this->pwm_->setDutyCycle(0);
-            this->pwm_->setState(0);
+            this->stopHeating_();
         }
     }
 
@@ -499,8 +506,20 @@ namespace PowerBox
     }
 
     template <typename MCP>
+    void DewPortT<MCP>::stopHeating_(void)
+    {
+        // The channel must keep running: the PIO PWM (pwm-pio-rp1, GPIO12) takes a
+        // new duty over at the next period only, and disabling it freezes the pin
+        // at its current level, which may be high (= full power)
+        this->pwm_->setDutyCycle(0);
+        this->pwm_->setState(1);
+    }
+
+    template <typename MCP>
     void DewPortT<MCP>::setState_(uint8_t state, uint8_t dutyCycle)
     {
+        this->on_zero_ = false;
+
         // Without a working PWM the heater must not be switched on, neither by
         // auto mode (also when switched on later by the user) nor manually.
         // The PWM setup is retried now and then, with the switch off.
@@ -513,12 +532,11 @@ namespace PowerBox
             }
         }
 
-        // A failed over current shutdown keeps the switch on: no new duty, the PWM
-        // stays stopped; switching off is still tried
+        // A failed over current shutdown keeps the switch on: no new duty, it
+        // stays at 0; switching off is still tried
         if(this->bts_->getOverCurrent() && this->bts_->getState())
         {
-            this->pwm_->setDutyCycle(0);
-            this->pwm_->setState(0);
+            this->stopHeating_();
             if(!state)
             {
                 this->bts_->setState(0);
@@ -530,14 +548,29 @@ namespace PowerBox
             return;
         }
 
+        if(dutyCycle == 0)
+        {
+            // No power: the heater switch is off too, whatever the PWM pin does
+            this->stopHeating_();
+            this->bts_->setState(0);
+            this->on_zero_ = state != 0;
+
+            // Switching on clears the over current flag, also with power 0
+            if(this->on_zero_ && this->bts_->getOverCurrent())
+            {
+                this->bts_->resetOverCurrent();
+            }
+            return;
+        }
+
         // Convert duty cycle to nano seconds
         unsigned int period = this->pwm_->getPeriod();
         unsigned int dc = (unsigned int)(((uint64_t)period * dutyCycle) / 255);
 
-        // Set duty cycle
+        // Set duty cycle; the channel is never disabled (see stopHeating_)
         this->pwm_->setDutyCycle(dc);
-        this->pwm_->setState(dutyCycle != 0);
-        this->bts_->setState(state);
+        this->pwm_->setState(1);
+        this->bts_->setState(state != 0 ? 1 : 0);
     }
 
     /* Explicit instantiations for the supported ADC types */

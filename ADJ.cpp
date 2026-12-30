@@ -554,8 +554,8 @@ namespace PowerBox
         unsigned int period = this->pwm_->getPeriod();
         unsigned int dutyCycle = (unsigned int)(((uint64_t)period * dc) / 255);
 
-        // Like the dew port: the PWM channel only runs with a duty above 0, the
-        // switch follows the requested state. "On with 0" stays logically on
+        // The PWM channel (hardware PWM) only runs with a duty above 0, the switch
+        // follows the requested state. "On with 0" stays logically on
         // (output 0), so a following power change takes effect (e.g. NINA sets
         // the flat panel light on, then the brightness).
         this->pwm_->setDutyCycle(dutyCycle);

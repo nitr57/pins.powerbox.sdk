@@ -37,7 +37,7 @@
 
 namespace PowerBox
 {
-    /* Piezo buzzer (FUET-7525) on a hardware PWM channel. beep() starts the tone
+    /* Buzzer (FUET-7525, electromagnetic) on a kernel PWM channel. beep() starts the tone
      * and returns at once; a worker thread ends it. A new beep() replaces a
      * running tone (volume and end time), volume 0 ends it. Thread safe. */
     class Buzzer
@@ -65,6 +65,8 @@ namespace PowerBox
 
             bool start_(unsigned int duty_ns);
             bool off_(void);
+            /* The channel runs with a duty above 0 */
+            bool sounding_(void) const;
             void run_(void);
 
             PWM pwm_;

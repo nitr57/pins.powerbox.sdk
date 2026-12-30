@@ -86,17 +86,24 @@ namespace PowerBox
 
     bool Buzzer::off_(void)
     {
-        // Duty 0 also silences it, if the channel cannot be disabled
-        if(this->pwm_.setState(false) || this->pwm_.setDutyCycle(0))
+        // Duty 0 with the channel running: disabling the PIO PWM (pwm-pio-rp1)
+        // freezes the pin at its current level, which may be high (silent, but DC
+        // through the coil). Disabled only if that fails, to end the tone at least.
+        if((this->pwm_.setDutyCycle(0) && this->pwm_.setState(true)) || this->pwm_.setState(false))
         {
             return true;
         }
 
-        // A fresh channel (period 0) rejects both writes on older kernels, but
+        // A fresh channel (period 0) rejects these writes on older kernels, but
         // cannot sound: an enabled channel never has period 0. Only a period
         // read as 0, not one that could not be read.
         unsigned int period = 1;
         return this->pwm_.readPeriod(period) && period == 0;
+    }
+
+    bool Buzzer::sounding_(void) const
+    {
+        return this->pwm_.getState() == 1 && this->pwm_.getDutyCycle() != 0;
     }
 
     PB_ERROR_TYPE Buzzer::beep(int volume, int duration_ms)
@@ -115,7 +122,7 @@ namespace PowerBox
                 this->stopAt_ = now;
                 this->cv_.notify_all();
             }
-            else if(this->pwm_.getState() == 1 && !this->off_())
+            else if(this->sounding_() && !this->off_())
             {
                 return PB_ERROR_COMMUNICATION;
             }
@@ -148,17 +155,17 @@ namespace PowerBox
             }
         }
 
-        // Duty = volume up to 50 %: a piezo is loudest at 50 % and gets quieter
+        // Duty = volume up to 50 %: it is loudest at 50 % and gets quieter
         // above (100 % is DC, silent), so 50..100 are all the loudest
         unsigned int duty_ns = (unsigned int)((unsigned long long)PERIOD_NS * std::min(volume, 50) / 100);
-        bool wasOn = this->on_ || this->pwm_.getState() == 1;
+        bool wasOn = this->on_ || this->sounding_();
         if(!this->start_(duty_ns))
         {
             // The channel may sound now (a running tone, or a write that got
             // through): if it cannot be switched off, the worker retries. One
             // that never sounded does not need that (and must not report a
             // failed switch-off).
-            bool maySound = wasOn || this->pwm_.getState() == 1;
+            bool maySound = wasOn || this->sounding_();
             if(this->off_() || !maySound)
             {
                 this->on_ = false;
