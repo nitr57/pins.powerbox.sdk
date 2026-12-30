@@ -453,7 +453,7 @@ namespace PowerBox
 
         if (state)
         {
-            unsigned int duty = static_cast<unsigned int>(period * clamped_power / 255u);
+            unsigned int duty = static_cast<unsigned int>(static_cast<uint64_t>(period) * clamped_power / 255u);
             p->setDutyCycle(duty);
             p->setState(true);
         }
