@@ -647,11 +647,11 @@ namespace PowerBox
         {
             // We have valid environment data, disable external sensor
             this->extSensor = false;
-        }
 
-        // Apply temperature offset (calibration correction)
-        currentTemperature += this->temperatureOffset;
-        currentHumidity += this->humidityOffset;
+            // Calibration of the internal sensor, not applied to external values
+            currentTemperature += this->temperatureOffset;
+            currentHumidity += this->humidityOffset;
+        }
 
         // Clamp humidity to physically meaningful range to avoid log10(<=0) and NaNs
         if(std::isnan(currentHumidity) || currentHumidity < 0.1f) currentHumidity = 0.1f;

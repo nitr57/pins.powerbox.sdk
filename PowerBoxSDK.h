@@ -92,8 +92,8 @@ extern "C"
     typedef struct _PB_DEVICE_CONFIG
     {
         unsigned int mask;              /* Used by PBSetConfig() to indicate which field wants to be set */
-        float temperatureOffset;        /* Temperature offset [-12.5, +12.5] [°C] */
-        float humidityOffset;           /* Humidity offset [-12.5, +12.5] [%] */
+        float temperatureOffset;        /* Temperature offset [-12.5, +12.5] [°C]; PinsBox / Mini: internal sensor only */
+        float humidityOffset;           /* Humidity offset [-12.5, +12.5] [%]; PinsBox / Mini: internal sensor only */
         int envUpdateRate;              /* Sensor refresh rate [s], default: 3s */
         int updateRate;                 /* Property refresh rate [s], default: 1s */
         float temperature;              /* Set temperature externally (-50, 80) [°C] */
