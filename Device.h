@@ -168,6 +168,12 @@ namespace PowerBox
                 return last < 0 ? -1 : (int)std::min<int64_t>(std::max<int64_t>(NowMs() - last, 0), INT32_MAX);
             }
 
+            /* The settings are kept in a file on this computer, so GetFailedSaves()
+             * applies */
+            virtual bool HasSettingsFile(void) const { return false; }
+            /* Failed saves since the last successful one, 0 = everything is saved */
+            int GetFailedSaves(void) const { return this->failedSaves_; }
+
             virtual void StartStatusListener(void) = 0;
             virtual void StopStatusListener(void) = 0;
 
@@ -177,6 +183,20 @@ namespace PowerBox
             /* Called by the listener thread after each complete measurement, and
              * with false before the thread starts */
             void MarkStatus(bool valid = true) { this->lastStatus_ms_ = valid ? NowMs() : -1; }
+
+            /* Called with the result of every save of the settings, returns it */
+            bool MarkSaved(bool ok)
+            {
+                if (ok)
+                {
+                    this->failedSaves_ = 0;
+                }
+                else
+                {
+                    ++this->failedSaves_;
+                }
+                return ok;
+            }
 
         std::string modelType;
         std::string serial;
@@ -252,6 +272,7 @@ namespace PowerBox
             }
 
             std::atomic<int64_t> lastStatus_ms_{-1};
+            std::atomic<int> failedSaves_{0};
     };
 
     /**

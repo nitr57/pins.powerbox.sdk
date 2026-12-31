@@ -418,7 +418,7 @@ namespace PowerBox
             root["powerPorts"][i]["bootState"] = this->powerBootstrap[i];
         }
 
-        if (SaveSettingsFile(SETTINGS_FILE, root)) {
+        if (this->MarkSaved(SaveSettingsFile(SETTINGS_FILE, root))) {
             PB_DEBUG("Settings saved");
         }
     }

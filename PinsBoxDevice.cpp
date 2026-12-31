@@ -895,10 +895,11 @@ namespace PowerBox
             root["buckPorts"][0]["bootState"] = this->buckBootstrap;
             root["buckPorts"][0]["targetVoltage"] = this->buckVset;
 
-            if (SaveSettingsFile(SETTINGS_FILE, root)) {
+            if (this->MarkSaved(SaveSettingsFile(SETTINGS_FILE, root))) {
                 PB_DEBUG("Settings saved");
             }
         } catch (const std::exception &e) {
+            this->MarkSaved(false);
             PB_ERROR("SaveSettings: %s", e.what());
         }
     }

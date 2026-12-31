@@ -586,6 +586,14 @@ extern "C"
      * as old. PB_ERROR_NOT_AVAILABLE on a device that does not measure (ASIAir,
      * StellaVita, custom device). */
     PBAPI PB_ERROR_TYPE PBGetStatusAge(int id, int *age_ms);
+    /* Number of times the settings (boot states, dew auto mode and threshold, buck
+     * target voltage, sensor offsets) could not be saved since the last successful
+     * save, 0 = everything is saved. The PBSet functions apply a value and return
+     * PB_SUCCESS also if it could not be saved (e.g. storage full or read-only):
+     * it is in use then, but lost at the next start. The next successful save
+     * stores all settings. PB_ERROR_NOT_AVAILABLE on a device without a settings
+     * file on this computer (serial PowerBox). */
+    PBAPI PB_ERROR_TYPE PBGetFailedSaves(int id, int *count);
     PBAPI PB_ERROR_TYPE PBGetWiFiStatus(int id, PB_WIFI_STATUS *status);
     PBAPI PB_ERROR_TYPE PBGetSupplyStatus(int id, PB_SUPPLY_STATUS *status);
     PBAPI PB_ERROR_TYPE PBGetPowerPortStatus(int id, PB_POWER_PORT_STATUS *status);

@@ -287,7 +287,7 @@ namespace PowerBox
             root["powerPorts"][i]["bootState"] = this->powerBootstrap[i];
         }
 
-        if (SaveSettingsFile("/home/pi/pins/asiairSettings.json", root))
+        if (this->MarkSaved(SaveSettingsFile("/home/pi/pins/asiairSettings.json", root)))
             PB_DEBUG("Settings saved");
     }
 

@@ -524,7 +524,7 @@ namespace PowerBox
             root["powerPorts"][i]["bootState"] = this->powerBootstrap[i];
         }
 
-        if (SaveSettingsFile(CUSTOM_SETTINGS_PATH, root))
+        if (this->MarkSaved(SaveSettingsFile(CUSTOM_SETTINGS_PATH, root)))
             PB_DEBUG("PinsBoxCustom: settings saved");
     }
 

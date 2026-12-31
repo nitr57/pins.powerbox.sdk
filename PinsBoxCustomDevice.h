@@ -161,6 +161,7 @@ namespace PowerBox
             virtual std::string GetUUID()                      { return this->GetFullSerial(); }
 
             virtual PB_ERROR_TYPE FactoryReset(void)           { return PB_SUCCESS; }
+            bool HasSettingsFile(void) const override { return true; }
 
             virtual void StartStatusListener(void);
             virtual void StopStatusListener(void);

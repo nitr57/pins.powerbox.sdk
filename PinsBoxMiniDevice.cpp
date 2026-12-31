@@ -621,7 +621,7 @@ namespace PowerBox
             root["dewPorts"][i]["autoThreshold"] = this->dewThreshold[i];
         }
 
-        if (SaveSettingsFile(SETTINGS_FILE, root)) {
+        if (this->MarkSaved(SaveSettingsFile(SETTINGS_FILE, root))) {
             PB_DEBUG("Settings saved");
         }
     }

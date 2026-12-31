@@ -1076,6 +1076,32 @@ PBAPI PB_ERROR_TYPE PBGetStatusAge(int id, int *age_ms)
     return PB_SUCCESS;
 }
 
+PBAPI PB_ERROR_TYPE PBGetFailedSaves(int id, int *count)
+{
+    if (!count)
+    {
+        PB_ERROR("PBGetFailedSaves: count pointer is null");
+        return PB_ERROR_NULL_POINTER;
+    }
+
+    std::lock_guard<std::mutex> lock(g_globalMutex);
+
+    auto it = g_devices.find(id);
+    if (it == g_devices.end())
+    {
+        PB_ERROR("PBGetFailedSaves: Device id=%d not found", id);
+        return PB_ERROR_INVALID_ID;
+    }
+
+    if (!it->second->HasSettingsFile())
+    {
+        return PB_ERROR_NOT_AVAILABLE;
+    }
+
+    *count = it->second->GetFailedSaves();
+    return PB_SUCCESS;
+}
+
 PBAPI PB_ERROR_TYPE PBGetWiFiStatus(int id, PB_WIFI_STATUS *status)
 {
     PB_DEBUG("PBGetWiFiStatus: Getting WiFi status for device id=%d", id);
