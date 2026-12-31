@@ -33,6 +33,7 @@
 #include "MCP320X.h"
 #include "ADJ.h"
 #include "DEW.h"
+#include "BootStore.h"
 #include "DHT22.h"
 #include "PWM.h"
 #include "Buzzer.h"
@@ -164,6 +165,9 @@ namespace PowerBox
         private:
             // Set the port state, hwMutex_ held by the caller
             bool setDewStateLocked_(int i, int state, int power);
+            // Saves the over current lockouts if they changed
+            void saveDewLocks_(void);
+            DewLockStore dewLocks_{"/run/lock/pinsbox.dewlock"};
             bool setBuckStateLocked_(int state, float target);
             bool setPWMStateLocked_(int state, int power);
 

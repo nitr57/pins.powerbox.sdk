@@ -463,7 +463,10 @@ extern "C"
      * PinsBox / PinsBox Mini: PB_ERROR_COMMUNICATION if the port could not be
      * switched on (e.g. its PWM is not set up) or off, if enable/power is set
      * while the port is in auto mode, and for MASK_PORT_OVERCURRENT_RESET (not
-     * supported). */
+     * supported).
+     * PinsBox / PinsBox Mini: after an over current the port stays off, also in
+     * auto mode and after a restart of the process, until it is switched on by
+     * hand, auto mode is switched off and on, or Linux is restarted. */
     PBAPI PB_ERROR_TYPE PBSetDewPortConfig(int id, PB_DEW_PORT_CONFIG *config);
     PBAPI PB_ERROR_TYPE PBGetBuckPortConfig(int id, PB_BUCK_PORT_CONFIG *config);
     /* MASK_PORT_ENABLE and MASK_PORT_VOLTAGE are applied in one call

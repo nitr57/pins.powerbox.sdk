@@ -73,6 +73,8 @@ namespace PowerBox
             float getTemperature(void) const { return this->probe_->getTemperature(); }
 
             void resetOverCurrent(void) { this->bts_->resetOverCurrent(); }
+            /* Over current lockout of an earlier process, call after begin() */
+            void restoreOverCurrent(void) { this->bts_->restoreOverCurrent(); }
             /* See BTS7XXX_::setSenseOffset (PinsBox Mini) */
             void setSenseOffset(float offset_mV, float coupling = 0.f) { this->bts_->setSenseOffset(offset_mV, coupling); }
 

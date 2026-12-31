@@ -101,21 +101,8 @@ namespace PowerBox
     static const uint8_t *DS18_PINS = &PINS[26];
 
     /* Boot states are applied once per Linux boot. The marker holds the boot id
-     * of the boot in which they were applied; /run/lock is a tmpfs (cleared at
-     * every boot), the boot id protects against a /run/lock that is not. */
+     * of the boot in which they were applied (see BootStore.h). */
     static const char *BOOT_MARKER = "/run/lock/pinsbox.boot";
-
-    static std::string ReadBootId(void)
-    {
-        std::ifstream ifs("/proc/sys/kernel/random/boot_id");
-        std::string id;
-        if(!(ifs >> id))
-        {
-            PB_ERROR("PinsBox: boot id not readable, boot states are applied");
-            return "";
-        }
-        return id;
-    }
 
     static bool IsSameBoot(const std::string &bootId)
     {
@@ -131,46 +118,10 @@ namespace PowerBox
 
     static void WriteBootMarker(const std::string &bootId)
     {
-        // Atomic (temp file + rename), so a reader never sees an empty marker;
-        // readable for every user (root and a normal user may both start the SDK)
-        // The temp file is created exclusively (never follows or reuses an
-        // existing path in the world writable directory); a leftover is removed once
-        std::string tmp = std::string(BOOT_MARKER) + "." + std::to_string(getpid());
-        const int flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC;
-        int fd = open(tmp.c_str(), flags, 0644);
-        if(fd < 0 && errno == EEXIST)
+        std::string error;
+        if(!WriteBootFile(BOOT_MARKER, bootId + "\n", error))
         {
-            unlink(tmp.c_str());
-            fd = open(tmp.c_str(), flags, 0644);
-        }
-        if(fd < 0)
-        {
-            int err = errno;
-            PB_ERROR("PinsBox: boot marker %s could not be written (%s), boot states will be applied again at the next start", BOOT_MARKER, strerror(err));
-            return;
-        }
-
-        std::string data = bootId + "\n";
-        int err = 0;
-        ssize_t written = write(fd, data.c_str(), data.size());
-        bool ok = written == (ssize_t)data.size();
-        if(written < 0)
-        {
-            err = errno;  // a short write leaves err 0 ("short write")
-        }
-        fchmod(fd, 0644);
-        close(fd);
-
-        if(ok && rename(tmp.c_str(), BOOT_MARKER) != 0)
-        {
-            ok = false;
-            err = errno;
-        }
-
-        if(!ok)
-        {
-            PB_ERROR("PinsBox: boot marker %s could not be written (%s), boot states will be applied again at the next start", BOOT_MARKER, err ? strerror(err) : "short write");
-            unlink(tmp.c_str());
+            PB_ERROR("PinsBox: boot marker %s could not be written (%s), boot states will be applied again at the next start", BOOT_MARKER, error.c_str());
         }
     }
 
@@ -291,6 +242,10 @@ namespace PowerBox
         // First SDK start in this Linux boot: apply the boot states. Later starts
         // (e.g. NINA restarted) take the current port states over.
         const std::string bootId = ReadBootId();
+        if(bootId.empty())
+        {
+            PB_ERROR("PinsBox: boot id not readable, boot states are applied");
+        }
         const bool sameBoot = IsSameBoot(bootId);
         if(sameBoot)
         {
@@ -388,6 +343,19 @@ namespace PowerBox
         // Dew ports have no boot state: off at the first start, taken over later
         this->dew_[0]->begin(DEWDEN_PIN, DEW_PINS[1], DSEL_PIN, DS18_PINS[0], 1, 400, this->dewAuto[0], 2, this->gpio_->keptValue(DEW_PINS[1]), 0);
         this->dew_[1]->begin(DEWDEN_PIN, DEW_PINS[0], DSEL_PIN, DS18_PINS[1], 0, 400, this->dewAuto[1], 2, this->gpio_->keptValue(DEW_PINS[0]), 1);
+
+        // Lockouts of an earlier process in this boot (a heater still on after a
+        // failed shutdown is switched off by the first measurement)
+        const unsigned dewLocks = this->dewLocks_.load(bootId);
+        for(int i = 0; i < PINSBOX_NUM_DEW_PORTS; ++i)
+        {
+            if(dewLocks & (1u << i))
+            {
+                this->dew_[i]->restoreOverCurrent();
+                this->dewOvercurrent[i] = 1;
+                PB_ERROR("Dew port %d: over current before the restart, stays off until it is switched on by hand or auto mode is switched off and on", i);
+            }
+        }
 
         // Initialize adjustable ports
         this->buck_ = new BuckPort(*this->gpio_, *this->adc_, "/dev/i2c-10", 0x60);
@@ -1075,6 +1043,7 @@ namespace PowerBox
             this->dewProbe[i] = std::round(this->dew_[i]->getTemperature() * 100.0f) / 100.0f;
             this->dewPWM[i] = this->dew_[i]->getDutyCycle();
             this->dewState[i] = this->dew_[i]->getState();
+            this->saveDewLocks_();
         }
 
         // Adjustable ports
@@ -1244,6 +1213,16 @@ namespace PowerBox
         return this->setDewStateLocked_(i, state, state != 0 ? power : 0);
     }
 
+    void PinsBoxDevice::saveDewLocks_(void)
+    {
+        unsigned mask = 0;
+        for(int i = 0; i < PINSBOX_NUM_DEW_PORTS; ++i)
+        {
+            mask |= this->dew_[i]->getOverCurrent() ? 1u << i : 0u;
+        }
+        this->dewLocks_.save(mask);
+    }
+
     bool PinsBoxDevice::setDewStateLocked_(int i, int state, int power)
     {
         // On auto mode, do nothing
@@ -1258,6 +1237,7 @@ namespace PowerBox
         this->dewState[i] = this->dew_[i]->getState();
         this->dewPWM[i] = this->dew_[i]->getDutyCycle();
         this->dewOvercurrent[i] = this->dew_[i]->getOverCurrent() ? 1 : 0;
+        this->saveDewLocks_();
 
         if (state != 0 && this->dewState[i] == 0)
         {
@@ -1289,6 +1269,7 @@ namespace PowerBox
             // Auto mode on clears the over current flag: show it at once
             this->dewOvercurrent[i] = this->dew_[i]->getOverCurrent() ? 1 : 0;
             this->dewState[i] = this->dew_[i]->getState();
+            this->saveDewLocks_();
             if (state && !this->dew_[i]->isPwmOk())
             {
                 // No error return: the rest of the dew configuration must still be applied

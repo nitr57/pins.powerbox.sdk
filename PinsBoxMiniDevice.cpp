@@ -203,6 +203,19 @@ namespace PowerBox
         this->dew_[0]->begin(DEN_DEW, DEW_PINS[0], DSEL_PIN, DS18_PINS[0], 0, 400, this->dewAuto[0], ADC_CH_ISENSE);
         this->dew_[1]->begin(DEN_DEW, DEW_PINS[1], DSEL_PIN, DS18_PINS[1], 1, 400, this->dewAuto[1], ADC_CH_ISENSE);
 
+        // Lockouts of an earlier process in this boot (a heater still on after a
+        // failed shutdown is switched off by the first measurement)
+        const unsigned dewLocks = this->dewLocks_.load(ReadBootId());
+        for(int i = 0; i < PINSBOXMINI_NUM_DEW_PORTS; ++i)
+        {
+            if(dewLocks & (1u << i))
+            {
+                this->dew_[i]->restoreOverCurrent();
+                this->dewOvercurrent[i] = 1;
+                PB_ERROR("Dew port %d: over current before the restart, stays off until it is switched on by hand or auto mode is switched off and on", i);
+            }
+        }
+
         // PWM 12V port — 2nd channel of the BTS7012 shared with 12V port #3
         // (DEN GPIO2, DSEL sel 1). On/off + 8-bit duty cycle, 6A limit.
         this->pwm_ = new PWMPortT<MCP3202, 4785>(*this->gpio_, *this->adc_, PWM12V_PWMCHIP, PWM12V_PWMCH);
@@ -716,6 +729,7 @@ namespace PowerBox
             this->dewProbe[i] = std::round(this->dew_[i]->getTemperature() * 100.0f) / 100.0f;
             this->dewPWM[i] = this->dew_[i]->getDutyCycle();
             this->dewState[i] = this->dew_[i]->getState();
+            this->saveDewLocks_();
         }
 
         // PWM 12V port
@@ -852,6 +866,16 @@ namespace PowerBox
         return this->setDewStateLocked_(i, state, state != 0 ? power : 0);
     }
 
+    void PinsBoxMiniDevice::saveDewLocks_(void)
+    {
+        unsigned mask = 0;
+        for(int i = 0; i < PINSBOXMINI_NUM_DEW_PORTS; ++i)
+        {
+            mask |= this->dew_[i]->getOverCurrent() ? 1u << i : 0u;
+        }
+        this->dewLocks_.save(mask);
+    }
+
     bool PinsBoxMiniDevice::setDewStateLocked_(int i, int state, int power)
     {
         // On auto mode, do nothing
@@ -866,6 +890,7 @@ namespace PowerBox
         this->dewState[i] = this->dew_[i]->getState();
         this->dewPWM[i] = this->dew_[i]->getDutyCycle();
         this->dewOvercurrent[i] = this->dew_[i]->getOverCurrent() ? 1 : 0;
+        this->saveDewLocks_();
 
         if (state != 0 && this->dewState[i] == 0)
         {
@@ -901,6 +926,7 @@ namespace PowerBox
             // Auto mode on clears the over current flag: show it at once
             this->dewOvercurrent[i] = this->dew_[i]->getOverCurrent() ? 1 : 0;
             this->dewState[i] = this->dew_[i]->getState();
+            this->saveDewLocks_();
             if (state && !this->dew_[i]->isPwmOk())
             {
                 // No error return: the rest of the dew configuration must still be applied
