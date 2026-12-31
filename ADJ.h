@@ -26,6 +26,7 @@
 #define ADJ_H
 
 #include "PWM.h"
+#include "ErrorThrottle.h"
 #include "GPIOManager.h"
 #include "MCP320X.h"
 #include "MCP4725.h"
@@ -144,7 +145,7 @@ namespace PowerBox
     class PWMPortT
     {
         public:
-            PWMPortT(const GPIOManager& gpio, const MCP& mcp, const char* chip = "pwmchip0", int ch = 2);
+            PWMPortT(const GPIOManager& gpio, const MCP& mcp, const char* chip = PWM::RP1_PWM0, int ch = 2);
             ~PWMPortT(void);
 
             /* keptIn: level of the power switch input taken over from an earlier
@@ -161,7 +162,9 @@ namespace PowerBox
             void enable(void) { this->bts_->enable(); }
             void disable(void) { this->bts_->disable(); }
             void toggle(void) { this->bts_->toggle(); }
-            void setState(uint8_t state, uint8_t dc);
+            /* false: not applied (switch or PWM could not be written, PWM not set
+             * up, or over current shutdown pending) */
+            bool setState(uint8_t state, uint8_t dc);
 
             /* The load current is chopped by the low-side PWM (30 kHz): the over
              * current check estimates the current while on from mean / duty */
@@ -180,6 +183,9 @@ namespace PowerBox
         private:
             bool initPwm_(bool wait);
             bool retryPwm_(void);
+            /* The PWM could not be written: the duty is unknown, so the switch is
+             * turned off and the PWM set up again (see pwm_ok_) */
+            void pwmFailed_(void);
 
             const GPIOManager* gpio_;
             const MCP* mcp_;
@@ -192,6 +198,7 @@ namespace PowerBox
             unsigned int period_;
             int fast_retries_;
             std::chrono::steady_clock::time_point next_retry_;
+            ErrorThrottle pwm_error_;
     };
 
     /* Backward-compatible alias: the historical MCP3204 / BTS7080 PWM port */

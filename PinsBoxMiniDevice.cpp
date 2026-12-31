@@ -106,20 +106,20 @@ namespace PowerBox
     static constexpr float SUPPLY_SENSE_mV_PER_A = 1000.f / KILIS_BTS7006 * 1200.f;
 
     /* -------------------------------------------------------------------------
-     * PWM signal mapping (sysfs), mirroring PinsBoxDevice:
+     * PWM signal mapping, mirroring PinsBoxDevice (chips found by device tree):
      *   - GPIO13 (dew #2) and GPIO18 (PWM 12V port) use the RP1 hardware PWM
-     *     block, pwmchip0 channels 1 and 2.
+     *     block, channels 1 and 2.
      *   - GPIO12 (dew #1) uses the RP1 PIO via "dtoverlay=pwm-pio,gpio=12",
-     *     which exposes its own single-channel pwmchip (pwmchip1, channel 0).
-     *   - The buzzer (GPIO16) mirrors PinsBox on pwmchip2 channel 0.
+     *     which exposes its own single-channel pwmchip.
+     *   - The buzzer (GPIO16) uses the PIO in the same way (gpio=16).
      * ------------------------------------------------------------------------- */
-    static constexpr const char* DEW1_PWMCHIP   = "pwmchip1"; // GPIO12 (PIO, pwm-pio overlay)
+    static constexpr const char* DEW1_PWMCHIP   = PWM::RP1_PIO_GPIO12; // GPIO12 (PIO, pwm-pio overlay)
     static constexpr int         DEW1_PWMCH     = 0;
-    static constexpr const char* DEW2_PWMCHIP   = "pwmchip0"; // GPIO13 (HW PWM)
+    static constexpr const char* DEW2_PWMCHIP   = PWM::RP1_PWM0; // GPIO13 (HW PWM)
     static constexpr int         DEW2_PWMCH     = 1;
-    static constexpr const char* PWM12V_PWMCHIP = "pwmchip0"; // GPIO18 (HW PWM)
+    static constexpr const char* PWM12V_PWMCHIP = PWM::RP1_PWM0; // GPIO18 (HW PWM)
     static constexpr int         PWM12V_PWMCH   = 2;
-    static constexpr const char* BUZZER_PWMCHIP = "pwmchip2"; // GPIO16
+    static constexpr const char* BUZZER_PWMCHIP = PWM::RP1_PIO_GPIO16; // GPIO16
     static constexpr int         BUZZER_PWMCH   = 0;
 
     PinsBoxMiniDevice::PinsBoxMiniDevice(void)
@@ -857,7 +857,7 @@ namespace PowerBox
             return false;
         }
 
-        this->dew_[i]->setState(state, power);
+        bool ok = this->dew_[i]->setState(state, power);
 
         // Report what the hardware really does; switching clears the over
         // current flag: show it in the status at once
@@ -882,7 +882,8 @@ namespace PowerBox
             PB_ERROR("Dew port %d: could not be switched off", i);
             return false;
         }
-        return true;
+        // Failed switch or PWM writes are logged by the port
+        return ok;
     }
 
     bool PinsBoxMiniDevice::SetDewAutoMode(int i, int state)
@@ -944,7 +945,7 @@ namespace PowerBox
 
     bool PinsBoxMiniDevice::setPWMStateLocked_(int state, int power)
     {
-        this->pwm_->setState(state, power);
+        bool ok = this->pwm_->setState(state, power);
 
         // Report what the hardware really does (power is not range checked);
         // switching clears the over current flag: show it at once
@@ -969,7 +970,8 @@ namespace PowerBox
             PB_ERROR("PWM port: could not be switched off");
             return false;
         }
-        return true;
+        // Failed switch or PWM writes are logged by the port
+        return ok;
     }
 
     PB_ERROR_TYPE PinsBoxMiniDevice::Beep(int volume, int duration_ms)

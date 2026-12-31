@@ -381,8 +381,8 @@ namespace PowerBox
 
         // Dew ports
         this->dew_ = new DewPort*[PINSBOX_NUM_DEW_PORTS];
-        this->dew_[0] = new DewPort(*this->gpio_, *this->adc_, "pwmchip0", 1);
-        this->dew_[1] = new DewPort(*this->gpio_, *this->adc_, "pwmchip1", 0);
+        this->dew_[0] = new DewPort(*this->gpio_, *this->adc_, PWM::RP1_PWM0, 1);       // GPIO13
+        this->dew_[1] = new DewPort(*this->gpio_, *this->adc_, PWM::RP1_PIO_GPIO12, 0); // GPIO12
 
         // Initialize Dew ports
         // Dew ports have no boot state: off at the first start, taken over later
@@ -433,8 +433,8 @@ namespace PowerBox
         this->pwmState = this->pwm_->getState();
         this->pwmPWM = this->pwm_->getDutyCycle();
 
-        // Initialize buzzer PWM on GPIO16 (pwmchip2, channel 0)
-        this->buzzer_ = new Buzzer("pwmchip2", 0);
+        // Initialize buzzer PWM on GPIO16 (RP1 PIO, own chip)
+        this->buzzer_ = new Buzzer(PWM::RP1_PIO_GPIO16, 0);
         this->buzzer_->begin();
 
         // Later starts in this boot take the states over, but only once the boot
@@ -1249,7 +1249,7 @@ namespace PowerBox
             return false;
         }
 
-        this->dew_[i]->setState(state, power);
+        bool ok = this->dew_[i]->setState(state, power);
 
         // Report what the hardware really does; switching clears the over
         // current flag: show it in the status at once
@@ -1274,7 +1274,8 @@ namespace PowerBox
             PB_ERROR("Dew port %d: could not be switched off", i);
             return false;
         }
-        return true;
+        // Failed switch or PWM writes are logged by the port
+        return ok;
     }
 
     bool PinsBoxDevice::SetDewAutoMode(int i, int state)
@@ -1381,7 +1382,7 @@ namespace PowerBox
 
     bool PinsBoxDevice::setPWMStateLocked_(int state, int power)
     {
-        this->pwm_->setState(state, power);
+        bool ok = this->pwm_->setState(state, power);
 
         // Report what the hardware really does (power is not range checked);
         // switching clears the over current flag: show it at once
@@ -1406,7 +1407,8 @@ namespace PowerBox
             PB_ERROR("PWM port: could not be switched off");
             return false;
         }
-        return true;
+        // Failed switch or PWM writes are logged by the port
+        return ok;
     }
 
 
