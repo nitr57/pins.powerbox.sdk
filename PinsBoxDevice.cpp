@@ -601,6 +601,7 @@ namespace PowerBox
         }
 
         /* Start new listener thread */
+        this->MarkStatus(false);
         this->statusListenerRunning = true;
         this->sessionStart_ = std::chrono::steady_clock::now();
         this->statusListenerThread_ = std::thread(&PinsBoxDevice::StatusListenerThreadFunc, this);
@@ -646,6 +647,7 @@ namespace PowerBox
             {
                 // Fetch MCP3208 data (fast SPI/I2C — runs every ~1s)
                 this->GetMCP3208Data();
+                this->MarkStatus();
             }
             catch (const std::exception &e)
             {

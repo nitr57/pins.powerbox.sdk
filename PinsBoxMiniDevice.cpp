@@ -320,6 +320,7 @@ namespace PowerBox
         }
 
         /* Start new listener thread */
+        this->MarkStatus(false);
         this->statusListenerRunning = true;
         this->sessionStart_ = std::chrono::steady_clock::now();
         this->statusListenerThread_ = std::thread(&PinsBoxMiniDevice::StatusListenerThreadFunc, this);
@@ -365,6 +366,7 @@ namespace PowerBox
             {
                 // Fetch MCP3202 data (fast SPI — runs every ~1s)
                 this->GetMCP3202Data();
+                this->MarkStatus();
             }
             catch (const std::exception &e)
             {

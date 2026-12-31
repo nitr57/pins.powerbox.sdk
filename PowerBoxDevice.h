@@ -183,6 +183,7 @@ namespace PowerBox
 
         protected:
             virtual void StatusListenerThreadFunc();
+            bool HasPeriodicStatus(void) const override { return true; }
             /* These synchronization members are protected to allow access from friend functions */
             std::mutex handshakeMutex;
             std::condition_variable handshakeCV;

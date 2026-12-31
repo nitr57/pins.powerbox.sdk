@@ -574,6 +574,15 @@ extern "C"
 
     /* Status and information */
     PBAPI PB_ERROR_TYPE PBGetStatus(int id, PB_DEVICE_STATUS *status);
+    /* Age of the values returned by the status functions: milliseconds since the
+     * last complete measurement (serial PowerBox: since the last status line for
+     * supply or ports, sent once per updateRate), -1 = none yet. The status
+     * functions return the last values with PB_SUCCESS also if the measurement
+     * does not run any more; the software over current check does not run then
+     * either. A single value that could not be measured is NaN and does not count
+     * as old. PB_ERROR_NOT_AVAILABLE on a device that does not measure (ASIAir,
+     * StellaVita, custom device). */
+    PBAPI PB_ERROR_TYPE PBGetStatusAge(int id, int *age_ms);
     PBAPI PB_ERROR_TYPE PBGetWiFiStatus(int id, PB_WIFI_STATUS *status);
     PBAPI PB_ERROR_TYPE PBGetSupplyStatus(int id, PB_SUPPLY_STATUS *status);
     PBAPI PB_ERROR_TYPE PBGetPowerPortStatus(int id, PB_POWER_PORT_STATUS *status);

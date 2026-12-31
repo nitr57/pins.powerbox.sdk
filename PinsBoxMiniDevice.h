@@ -153,6 +153,7 @@ namespace PowerBox
 
         protected:
             virtual void StatusListenerThreadFunc();
+            bool HasPeriodicStatus(void) const override { return true; }
             virtual void DHT22ThreadFunc();
 
         private:

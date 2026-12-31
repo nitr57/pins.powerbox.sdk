@@ -152,6 +152,7 @@ namespace PowerBox
 
         protected:
             virtual void StatusListenerThreadFunc();
+            bool HasPeriodicStatus(void) const override { return true; }
 
         private:
             void ResetProperties(void);

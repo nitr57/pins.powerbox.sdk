@@ -288,6 +288,7 @@ namespace PowerBox
         }
 
         /* Start new listener thread */
+        this->MarkStatus(false);
         this->statusListenerRunning = true;
         this->statusListenerThread_ = std::thread(&PowerBoxDevice::StatusListenerThreadFunc, this);
         PB_DEBUG("StartStatusListener: Listener thread started");
@@ -379,26 +380,31 @@ namespace PowerBox
                 {
                     /* Power supply status */
                     this->ParsePowerSupplyMessage(buffer);
+                    this->MarkStatus();
                 }
                 else if (strstr(buffer, "POUT:") == buffer)
                 {
                     /* Power port status */
                     this->ParsePowerOutputMessage(buffer);
+                    this->MarkStatus();
                 }
                 else if (strstr(buffer, "USB:") == buffer)
                 {
                     /* USB port status */
                     this->ParseUSBMessage(buffer);
+                    this->MarkStatus();
                 }
                 else if (strstr(buffer, "DEW:") == buffer)
                 {
                     /* Dew port status */
                     this->ParseDewMessage(buffer);
+                    this->MarkStatus();
                 }
                 else if (strstr(buffer, "ADJ:") == buffer)
                 {
                     /* Adj port status */
                     this->ParseAdjMessage(buffer);
+                    this->MarkStatus();
                 }
                 else if (strstr(buffer, "WIFI:") == buffer)
                 {
