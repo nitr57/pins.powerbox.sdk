@@ -437,13 +437,43 @@ namespace PowerBox
         this->buzzer_ = new Buzzer("pwmchip2", 0);
         this->buzzer_->begin();
 
-        // Boot states are written: later starts in this boot take the states over
-        if(!sameBoot && !bootId.empty())
+        // Later starts in this boot take the states over, but only once the boot
+        // states are really written (otherwise retried by the measurements)
+        if(!sameBoot)
         {
-            WriteBootMarker(bootId);
+            this->pendingBootId_ = bootId;
+            this->writeBootMarkerWhenSet_();
         }
 
         this->initOk_ = true;
+    }
+
+    void PinsBoxDevice::writeBootMarkerWhenSet_(void)
+    {
+        if(this->pendingBootId_.empty())
+        {
+            return;
+        }
+
+        bool pending = this->buck_->isStatePending() || this->pwm_->isStatePending();
+        for(int i = 1; i < PINSBOX_NUM_POWER_PORTS; ++i)
+        {
+            pending = pending || this->pwr_[i]->isStatePending();
+        }
+        for(int i = 0; i < PINSBOX_NUM_USB_PORTS; ++i)
+        {
+            pending = pending || this->usb_[i]->isStatePending();
+        }
+        for(int i = 0; i < PINSBOX_NUM_DEW_PORTS; ++i)
+        {
+            pending = pending || this->dew_[i]->isStatePending();
+        }
+
+        if(!pending)
+        {
+            WriteBootMarker(this->pendingBootId_);
+            this->pendingBootId_.clear();
+        }
     }
 
     PinsBoxDevice::~PinsBoxDevice(void)
@@ -1067,6 +1097,7 @@ namespace PowerBox
             this->pwmOvercurrent = this->pwm_->getOverCurrent() ? 1 : 0;
             this->pwmState = this->pwm_->getState();
             this->pwmPWM = this->pwm_->getDutyCycle();
+            this->writeBootMarkerWhenSet_();
         }
     }
 

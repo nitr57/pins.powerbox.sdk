@@ -65,6 +65,7 @@ namespace PowerBox
             uint8_t getAutoMode(void) const { return this->auto_mode_; }
             uint8_t getDutyCycle(void) const;
             uint8_t getOverCurrent(void) const { return this->bts_->getOverCurrent(); }
+            bool isStatePending(void) const { return this->bts_->isStatePending(); }
             /* PWM channel set up; without it the heater is never switched on */
             bool isPwmOk(void) const { return this->pwm_ok_; }
             float getTemperature(void) const { return this->probe_->getTemperature(); }

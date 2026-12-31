@@ -81,6 +81,7 @@ namespace PowerBox
             float getMinVoltage(void) const { return this->VMIN * 0.001f; }
             float getMaxVoltage(void) const { return this->voltage_max_ * 0.001f; }
             uint8_t getOverCurrent(void) const { return this->bts_->getOverCurrent(); }
+            bool isStatePending(void) const { return this->bts_->isStatePending(); }
             /* Set by range/validity rejections (and by begin() for an invalid
              * stored target), cleared on success. DAC or switch errors, the
              * pending over current rejection and a failed switch off leave it
@@ -172,6 +173,7 @@ namespace PowerBox
             uint8_t getState(void) const { return this->bts_->getState(); }
             uint8_t getDutyCycle(void) const;
             uint8_t getOverCurrent(void) const { return this->bts_->getOverCurrent(); }
+            bool isStatePending(void) const { return this->bts_->isStatePending(); }
 
             void resetOverCurrent(void) { this->bts_->resetOverCurrent(); }
 

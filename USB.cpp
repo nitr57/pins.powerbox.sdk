@@ -43,6 +43,7 @@ namespace PowerBox
         this->ina_ = nullptr;
 
         this->enabled_ = false;
+        this->pending_ = -1;
         this->max_current_ = 0.9f;
         this->over_current_ = false;
         this->above_count_ = 0;
@@ -63,11 +64,21 @@ namespace PowerBox
         this->max_current_ = maxCurrent;
 
         // Set initial state
-        this->enabled_ = state;
+        this->enabled_ = state != 0;
+        this->pending_ = -1;
         this->above_count_ = 0;
         this->settling_ = true;
 
-        this->gpio_->digitalWrite(this->pin_, state == true ? 1 : 0);
+        // If it cannot be written, the port may be on: treated as on until a retry
+        // succeeds
+        if(!this->gpio_->digitalWrite(this->pin_, state != 0 ? 1 : 0))
+        {
+            this->pending_ = state != 0 ? 1 : 0;
+            this->enabled_ = true;
+            this->switch_error_.fail();
+            PB_ERROR("USB port %d: could not be switched %s at the start (pin %u), state unknown, retried",
+                     this->index_, state != 0 ? "on" : "off", this->pin_);
+        }
 
         // The limit must be inside the measuring range (3.2 A), above it only the
         // end of the range trips
@@ -90,8 +101,42 @@ namespace PowerBox
         return true;
     }
 
+    bool USB::applyPending_(void)
+    {
+        if(!this->gpio_->digitalWrite(this->pin_, this->pending_ != 0 ? 1 : 0))
+        {
+            if(this->switch_error_.fail())
+            {
+                PB_ERROR("USB port %d: start state still not set (pin %u, %u failures)", this->index_, this->pin_, this->switch_error_.failures());
+            }
+            return false;
+        }
+
+        this->switch_error_.succeed();
+        this->enabled_ = this->pending_ != 0;
+        this->pending_ = -1;
+        this->settling_ = true;
+        PB_INFO("USB port %d: switched %s, start state set by a retry", this->index_, this->enabled_ ? "on" : "off");
+        return true;
+    }
+
     bool USB::enable(void)
     {
+        // Start state not written yet (reported as on): the request replaces it
+        if(this->pending_ >= 0)
+        {
+            this->pending_ = 1;
+            if(this->applyPending_())
+            {
+                this->over_current_ = false;
+                this->above_count_ = 0;
+                return true;
+            }
+            // Rejected: must not switch on later by itself, off is retried
+            this->pending_ = 0;
+            return false;
+        }
+
         if(this->enabled_ == false)
         {
             // Only track the port as enabled if the pin was actually switched
@@ -131,6 +176,12 @@ namespace PowerBox
     {
         if(this->enabled_ == true)
         {
+            // Never on by a later retry of the start state
+            if(this->pending_ > 0)
+            {
+                this->pending_ = 0;
+            }
+
             // If the pin could not be switched the port is still on: keep it marked
             // enabled, so it stays monitored and the next over current check retries
             if(!this->gpio_->digitalWrite(this->pin_, 0))
@@ -149,6 +200,7 @@ namespace PowerBox
         }
 
         this->enabled_ = false;
+        this->pending_ = -1;
         this->above_count_ = 0;
 
         // Reset over current state
@@ -191,6 +243,13 @@ namespace PowerBox
 
     void USB::measure(BusPass& bus)
     {
+        // Start state not written yet. After an over current only off is retried,
+        // by the shutdown below
+        if(this->pending_ >= 0 && this->over_current_ == false)
+        {
+            this->applyPending_();
+        }
+
         // A previous over current shutdown failed and the port is still on:
         // retry it on every measurement until it succeeds
         if(this->over_current_ == true && this->enabled_ == true)

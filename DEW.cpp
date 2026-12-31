@@ -120,7 +120,7 @@ namespace PowerBox
             // which may have left the pin high): run it at duty 0, heater switch off
             if(this->appliedDuty_() <= 0.f)
             {
-                this->setState_(this->bts_->getState(), 0);
+                this->setState_(keptIn != 0 ? 1 : 0, 0);
             }
             this->auto_mode_ = mode;
 

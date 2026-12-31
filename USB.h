@@ -76,11 +76,15 @@ namespace PowerBox
             bool isValid(void) const { return this->valid_; }
             uint8_t getState(void) const { return this->enabled_; }
             uint8_t getOverCurrent(void) const { return this->over_current_; }
+            /* The start state could not be written: reported as on, retried by
+             * every measurement */
+            bool isStatePending(void) const { return this->pending_ >= 0; }
 
             void resetOverCurrent(void);
 
         private:
             void invalid_(void);
+            bool applyPending_(void);
             static void count_(BusPass& bus, int res);
 
             static constexpr float IMMEDIATE_FACTOR = 1.5f;
@@ -109,6 +113,8 @@ namespace PowerBox
 
             // Current state
             uint8_t enabled_;
+            // Start state still to be written (0 / 1), -1 = none
+            int pending_;
 
             // Max current
             float max_current_;

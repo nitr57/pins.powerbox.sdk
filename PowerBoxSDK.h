@@ -141,7 +141,10 @@ extern "C"
      * ADC cannot be read: no software over current check then, the ports stay as
      * they are (only the PROFET's own protection). After 5 skipped measurements in
      * a row the current of a port that is on is NaN (unknown). An unreadable ADC is
-     * logged as error and opened again every 10 s. */
+     * logged as error and opened again every 10 s.
+     * If a port cannot be switched to its start state (e.g. I2C error), it may be
+     * on: it is reported as on and measured, the write is retried by every
+     * measurement (also USB ports). */
     typedef struct _PB_POWER_PORT_STATUS
     {
         int numPorts;                               /* Number of ports */

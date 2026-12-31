@@ -170,6 +170,10 @@ namespace PowerBox
             std::string GetFullSerial(void);
             void GetDHT22Data(void);
             void GetMCP3208Data(void);
+            // Writes the boot marker once all start states are written, hwMutex_
+            // held by the caller
+            void writeBootMarkerWhenSet_(void);
+            std::string pendingBootId_;     // marker still to be written, empty = none
             void LoadSettings(void);
             void SaveSettings(void);
 

@@ -94,6 +94,9 @@ namespace PowerBox
             float getCurrent_A(void) const;
             uint8_t getState(void) const;
             uint8_t getOverCurrent(void) const;
+            /* The start state could not be written: the port is reported as on (it
+             * may be), measured, and the write is retried by every measurement */
+            bool isStatePending(void) const { return this->pending_ >= 0; }
 
             void resetOverCurrent(void);
 
@@ -101,6 +104,7 @@ namespace PowerBox
             bool sample_(SenseStats& stats);
             bool releaseSense_(void);
             void resetTrip_(bool counts);
+            bool applyPending_(void);
             float fullScale_mA_(void) const;
 
             static constexpr float IMMEDIATE_FACTOR = 1.5f;
@@ -149,6 +153,8 @@ namespace PowerBox
 
             // Current state
             uint8_t enabled_;
+            // Start state still to be written (0 / 1), -1 = none
+            int pending_;
 
             // Max current
             float max_current_;

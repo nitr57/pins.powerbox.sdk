@@ -57,6 +57,7 @@ namespace PowerBox
         this->port_     = 0;
 
         this->enabled_      = false;
+        this->pending_      = -1;
         this->max_current_  = 0.0f;
         this->over_current_ = false;
 
@@ -101,15 +102,36 @@ namespace PowerBox
         this->rsense_   = rsense;
         this->port_     = port;
 
-        // Port starts in disabled state
-        this->gpio_->digitalWrite(this->pwr_pin_, state);
-        this->enabled_ = state;
-
         // Default log name
         if(this->name_.empty())
         {
             this->name_ = this->pwr_pin_ != UINT8_MAX ? "BTS port (pin " + std::to_string(this->pwr_pin_) + ")"
                                                       : "BTS sense (DEN pin " + std::to_string(this->diag_pin_) + ")";
+        }
+
+        // Start state. If it cannot be written, the port may be on (the I/O expander
+        // keeps its outputs over a reboot): treated as on until a retry succeeds
+        this->pending_ = -1;
+        this->enabled_ = state != 0;
+        if(this->pwr_pin_ != UINT8_MAX)
+        {
+            bool written = false;
+            for(int attempt = 0; attempt < 3 && !written; ++attempt)
+            {
+                if(attempt > 0)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                }
+                written = this->gpio_->digitalWrite(this->pwr_pin_, state != 0 ? HIGH : LOW);
+            }
+            if(!written)
+            {
+                this->pending_ = state != 0 ? 1 : 0;
+                this->enabled_ = true;
+                this->switch_error_.fail();
+                PB_ERROR("%s: could not be switched %s at the start (pin %u), state unknown, retried",
+                         this->name_.c_str(), state != 0 ? "on" : "off", this->pwr_pin_);
+            }
         }
 
         // Diagnosis is disabled, selection pin low (retried by measureCurrent if
@@ -218,8 +240,42 @@ namespace PowerBox
     }
 
     template <typename MCP, uint16_t kILIS>
+    bool BTS7XXX_<MCP, kILIS>::applyPending_(void)
+    {
+        if(!this->gpio_->digitalWrite(this->pwr_pin_, this->pending_ != 0 ? HIGH : LOW))
+        {
+            if(this->switch_error_.fail())
+            {
+                PB_ERROR("%s: start state still not set (pin %u, %u failures)", this->name_.c_str(), this->pwr_pin_, this->switch_error_.failures());
+            }
+            return false;
+        }
+
+        this->switch_error_.succeed();
+        this->enabled_ = this->pending_ != 0;
+        this->pending_ = -1;
+        this->resetTrip_(false);
+        PB_INFO("%s: switched %s, start state set by a retry", this->name_.c_str(), this->enabled_ ? "on" : "off");
+        return true;
+    }
+
+    template <typename MCP, uint16_t kILIS>
     bool BTS7XXX_<MCP, kILIS>::enable(void)
     {
+        // Start state not written yet (reported as on): the request replaces it
+        if(this->pending_ >= 0)
+        {
+            this->pending_ = 1;
+            if(this->applyPending_())
+            {
+                this->over_current_ = false;
+                return true;
+            }
+            // Rejected: must not switch on later by itself, off is retried
+            this->pending_ = 0;
+            return false;
+        }
+
         if(this->init_ == true && this->enabled_ == false && this->pwr_pin_ != UINT8_MAX)
         {
             // Only track the port as enabled if the pin was actually switched
@@ -261,6 +317,12 @@ namespace PowerBox
     {
         if(this->init_ == true && this->enabled_ == true && this->pwr_pin_ != UINT8_MAX)
         {
+            // Never on by a later retry of the start state
+            if(this->pending_ > 0)
+            {
+                this->pending_ = 0;
+            }
+
             // If the pin could not be switched the port is still on: keep it marked
             // enabled, so it stays monitored and the next over current check retries
             if(!this->gpio_->digitalWrite(this->pwr_pin_, LOW))
@@ -279,6 +341,7 @@ namespace PowerBox
 
             // Set port disabled
             this->enabled_ = false;
+            this->pending_ = -1;
             this->resetTrip_(false);
         }
 
@@ -309,6 +372,12 @@ namespace PowerBox
     template <typename MCP, uint16_t kILIS>
     bool BTS7XXX_<MCP, kILIS>::setState(uint8_t state)
     {
+        // On while the start state is not written yet: really switched
+        if(state != 0 && this->pending_ >= 0)
+        {
+            return this->enable();
+        }
+
         if(this->enabled_ == state)
         {
             return true;
@@ -331,6 +400,13 @@ namespace PowerBox
         // A sense output that could not be switched off blocks the shared line for
         // all ports: retried first, also for a port that is off
         bool released = this->releaseSense_();
+
+        // Start state not written yet. After an over current only off is retried,
+        // by the shutdown below
+        if(this->pending_ >= 0 && this->over_current_ == false)
+        {
+            this->applyPending_();
+        }
 
         // A previous over current shutdown failed and the port is still on:
         // retry it on every measurement until it succeeds
