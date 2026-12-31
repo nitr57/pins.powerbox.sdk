@@ -281,7 +281,7 @@ extern "C"
         unsigned int index;         /* Which port to update */
         int enabled;                /* Enable/disable the dew heater */
         int autoMode;               /* Auto mode (automatic regulation) */
-        float autoThreshold;        /* Auto dew threshold gap [°C] (dew point - probe temperature) */
+        float autoThreshold;        /* Auto dew threshold [°C]: gap probe temperature - dew point below which the heater is on (full power at the dew point) */
         int power;                  /* Dew heater PWM value (0 to 2^pwmResolution-1, see PB_DEW_PORT_STATUS) */
         int overcurrentReset;   /* Reset overcurrent flag */
     } PB_DEW_PORT_CONFIG;
