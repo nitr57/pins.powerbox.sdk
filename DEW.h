@@ -57,7 +57,9 @@ namespace PowerBox
             /* Power 0 switches the heater off as well, but the port stays logically
              * on (getState() = 1), so a following power change takes effect. This
              * is not kept over a restart of the process: the port is off then. */
-            void setState(uint8_t state, uint8_t dc);
+            /* false: not applied (switch or PWM could not be written, PWM not set
+             * up, over current shutdown pending, or auto mode is on) */
+            bool setState(uint8_t state, uint8_t dc);
             void setAutoMode(uint8_t mode);
 
             float getCurrent_A(void) const { return this->bts_->getCurrent_A(); }
@@ -71,12 +73,17 @@ namespace PowerBox
             float getTemperature(void) const { return this->probe_->getTemperature(); }
 
             void resetOverCurrent(void) { this->bts_->resetOverCurrent(); }
+            /* Over current lockout of an earlier process, call after begin() */
+            void restoreOverCurrent(void) { this->bts_->restoreOverCurrent(); }
             /* See BTS7XXX_::setSenseOffset (PinsBox Mini) */
             void setSenseOffset(float offset_mV, float coupling = 0.f) { this->bts_->setSenseOffset(offset_mV, coupling); }
 
         private:
-            void setState_(uint8_t state, uint8_t dutyCycle);
-            void stopHeating_(void);
+            bool setState_(uint8_t state, uint8_t dutyCycle);
+            bool stopHeating_(void);
+            /* The PWM could not be written: the duty is unknown, so the switch is
+             * turned off and the PWM set up again (see pwm_ok_) */
+            void pwmFailed_(void);
             bool initPwm_(bool wait);
             bool retryPwm_(void);
 
@@ -101,6 +108,7 @@ namespace PowerBox
             uint8_t port_;
             int fast_retries_;
             std::chrono::steady_clock::time_point next_retry_;
+            ErrorThrottle pwm_error_;
 
             uint8_t outputDuty_(void) const;
             /* Duty (0..1) the PWM channel really applies, 0 if it does not run */

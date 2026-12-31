@@ -31,6 +31,7 @@
 #include "BTS7XXX.h"
 #include "MCP320X.h"
 #include "DEW.h"
+#include "BootStore.h"
 #include "DHT22.h"
 #include "ADJ.h"
 #include "PWM.h"
@@ -153,11 +154,16 @@ namespace PowerBox
 
         protected:
             virtual void StatusListenerThreadFunc();
+            bool HasPeriodicStatus(void) const override { return true; }
+            bool HasSettingsFile(void) const override { return true; }
             virtual void DHT22ThreadFunc();
 
         private:
             // Set the port state, hwMutex_ held by the caller
             bool setDewStateLocked_(int i, int state, int power);
+            // Saves the over current lockouts if they changed
+            void saveDewLocks_(void);
+            DewLockStore dewLocks_{"/run/lock/pinsboxmini.dewlock"};
             bool setPWMStateLocked_(int state, int power);
 
             void ResetProperties(void);

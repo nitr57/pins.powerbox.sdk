@@ -30,6 +30,16 @@
 class PWM
 {
     public:
+        /* The chip numbers (pwmchipN) follow the order in which the kernel finds
+         * the chips and change with other overlays (e.g. a fan). These chips are
+         * found by their device tree node instead: */
+        static constexpr const char* RP1_PWM0 = "rp1-pwm0";              // RP1 hardware PWM of GPIO12-19
+        static constexpr const char* RP1_PIO_GPIO12 = "rp1-pio-gpio12";  // dtoverlay=pwm-pio,gpio=12
+        static constexpr const char* RP1_PIO_GPIO16 = "rp1-pio-gpio16";  // dtoverlay=pwm-pio,gpio=16
+
+        /* chip: one of the names above, or a fixed "pwmchipN". A chip that is not
+         * found, or not unique, is never replaced by another one: all accesses
+         * fail, and it is searched again by exists() and setExport(). */
         PWM(const char* chip, int ch);
         ~PWM(void);
 
@@ -55,11 +65,15 @@ class PWM
         int getState(void) const;
 
     private:
+        /* Finds the chip if needed, false if it is not there (or not unique) */
+        bool findChip_(void) const;
         bool writable_(void) const;
         std::string read_(const std::string& path) const;
         bool write_(const std::string& path, const std::string& val);
 
-        std::string chip_;
+        std::string spec_;          // chip as given to the constructor
+        bool byNode_;               // found by the device tree node
+        mutable std::string chip_;  // its sysfs directory, empty = not found
         int channel_;
         bool exported_;
         bool exportErrorLogged_;

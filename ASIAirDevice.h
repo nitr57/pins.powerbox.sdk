@@ -115,6 +115,7 @@ namespace PowerBox
             virtual std::string GetUUID()                         { return this->GetFullSerial(); }
 
             virtual PB_ERROR_TYPE FactoryReset(void)              { return PB_SUCCESS; }
+            bool HasSettingsFile(void) const override { return true; }
 
             virtual PB_ERROR_TYPE Beep(int volume, int duration_ms);
 

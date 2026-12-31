@@ -288,7 +288,8 @@ PBAPI PB_ERROR_TYPE PBSetConfig(int id, PB_DEVICE_CONFIG *config)
 
     if (config->mask & MASK_PB_TEMPERATURE_OFFSET)
     {
-        if (config->temperatureOffset < -12.5f || config->temperatureOffset > 12.5f)
+        // Negated check, so NaN is invalid as well
+        if (!(config->temperatureOffset >= -12.5f && config->temperatureOffset <= 12.5f))
         {
             PB_ERROR("PBSetConfig: Temperature offset %.2f out of range [-12.5, 12.5]", config->temperatureOffset);
             return PB_ERROR_INVALID_PARAMETER;
@@ -304,7 +305,7 @@ PBAPI PB_ERROR_TYPE PBSetConfig(int id, PB_DEVICE_CONFIG *config)
 
     if(config->mask & MASK_PB_HUMIDITY_OFFSET)
     {
-        if(config->humidityOffset < -12.5f || config->humidityOffset > 12.5f)
+        if(!(config->humidityOffset >= -12.5f && config->humidityOffset <= 12.5f))
         {
             PB_ERROR("PBSetConfig: Humidity offset %.2f out of range [-12.5, 12.5]", config->humidityOffset);
             return PB_ERROR_INVALID_PARAMETER;
@@ -1046,6 +1047,58 @@ PBAPI PB_ERROR_TYPE PBGetStatus(int id, PB_DEVICE_STATUS *status)
     PB_DEBUG("PBGetStatus: upTime=%d, temp=%.2f, humid=%.2f, dew=%.2f, extSensor=%d",
              status->upTime, status->temperature, status->humidity, status->dewPoint, status->extSensor);
 
+    return PB_SUCCESS;
+}
+
+PBAPI PB_ERROR_TYPE PBGetStatusAge(int id, int *age_ms)
+{
+    if (!age_ms)
+    {
+        PB_ERROR("PBGetStatusAge: age pointer is null");
+        return PB_ERROR_NULL_POINTER;
+    }
+
+    std::lock_guard<std::mutex> lock(g_globalMutex);
+
+    auto it = g_devices.find(id);
+    if (it == g_devices.end())
+    {
+        PB_ERROR("PBGetStatusAge: Device id=%d not found", id);
+        return PB_ERROR_INVALID_ID;
+    }
+
+    if (!it->second->HasPeriodicStatus())
+    {
+        return PB_ERROR_NOT_AVAILABLE;
+    }
+
+    *age_ms = it->second->GetStatusAge();
+    return PB_SUCCESS;
+}
+
+PBAPI PB_ERROR_TYPE PBGetFailedSaves(int id, int *count)
+{
+    if (!count)
+    {
+        PB_ERROR("PBGetFailedSaves: count pointer is null");
+        return PB_ERROR_NULL_POINTER;
+    }
+
+    std::lock_guard<std::mutex> lock(g_globalMutex);
+
+    auto it = g_devices.find(id);
+    if (it == g_devices.end())
+    {
+        PB_ERROR("PBGetFailedSaves: Device id=%d not found", id);
+        return PB_ERROR_INVALID_ID;
+    }
+
+    if (!it->second->HasSettingsFile())
+    {
+        return PB_ERROR_NOT_AVAILABLE;
+    }
+
+    *count = it->second->GetFailedSaves();
     return PB_SUCCESS;
 }
 

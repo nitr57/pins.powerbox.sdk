@@ -454,6 +454,7 @@ namespace PowerBox
         if(!this->pwm_ok_)
         {
             PB_ERROR("PWM port: PWM could not be set up, the port stays off (retried on the next switch request: every second for a while if the channel is exported, else at most every 30 s)");
+            this->pwm_error_.fail();
             // Exported but not writable yet (udev slow at boot): retry soon
             this->fast_retries_ = 0;
             this->next_retry_ = std::chrono::steady_clock::now() +
@@ -511,13 +512,30 @@ namespace PowerBox
             return false;
         }
 
-        PB_INFO("PWM port: PWM set up after a retry");
+        if(this->pwm_error_.succeed())
+        {
+            PB_INFO("PWM port: PWM set up after a retry");
+        }
         this->pwm_ok_ = true;
         return true;
     }
 
     template <typename MCP, uint16_t kILIS>
-    void PWMPortT<MCP, kILIS>::setState(uint8_t state, uint8_t dc)
+    void PWMPortT<MCP, kILIS>::pwmFailed_(void)
+    {
+        bool off = this->bts_->setState(0);
+        this->pwm_ok_ = false;
+        this->fast_retries_ = 0;
+        this->next_retry_ = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+
+        if(this->pwm_error_.fail())
+        {
+            PB_ERROR("PWM port: PWM could not be written, %s (PWM is set up again by the next request)", off ? "switched off" : "switch-off failed, retrying");
+        }
+    }
+
+    template <typename MCP, uint16_t kILIS>
+    bool PWMPortT<MCP, kILIS>::setState(uint8_t state, uint8_t dc)
     {
         // Without a working PWM the switch must not be turned on. The PWM setup is
         // retried now and then, with the switch off.
@@ -526,7 +544,8 @@ namespace PowerBox
             this->bts_->setState(0);
             if(!this->retryPwm_())
             {
-                return;
+                // Off is off, also without the PWM
+                return state == 0 && this->bts_->getState() == 0;
             }
         }
 
@@ -544,13 +563,10 @@ namespace PowerBox
             this->pwm_->setState(0);
             if(!state)
             {
-                this->bts_->setState(0);
+                return this->bts_->setState(0);
             }
-            else
-            {
-                PB_ERROR("PWM port: over current shutdown pending, request rejected");
-            }
-            return;
+            PB_ERROR("PWM port: over current shutdown pending, request rejected");
+            return false;
         }
 
         // Convert duty cycle to nano seconds
@@ -561,14 +577,24 @@ namespace PowerBox
         // follows the requested state. "On with 0" stays logically on
         // (output 0), so a following power change takes effect (e.g. NINA sets
         // the flat panel light on, then the brightness).
-        this->pwm_->setDutyCycle(dutyCycle);
-        this->pwm_->setState(dutyCycle != 0);
-        this->bts_->setState(state);
+        if(period == 0 || !this->pwm_->setDutyCycle(dutyCycle) || !this->pwm_->setState(dutyCycle != 0))
+        {
+            this->pwmFailed_();
+            return state == 0 && this->bts_->getState() == 0;
+        }
+        return this->bts_->setState(state);
     }
 
     template <typename MCP, uint16_t kILIS>
     void PWMPortT<MCP, kILIS>::measureCurrent(void)
     {
+        // PWM lost and the switch-off failed as well: retried (after an over
+        // current this is done by the measurement below)
+        if(!this->pwm_ok_ && this->bts_->getState() != 0 && !this->bts_->getOverCurrent())
+        {
+            this->bts_->setState(0);
+        }
+
         // Duty the PWM channel really applies, 0 if it does not run
         float duty = 0.f;
         if(this->pwm_ok_ && this->pwm_->getState() == 1)

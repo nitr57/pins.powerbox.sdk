@@ -272,6 +272,7 @@ namespace PowerBox
         catch (const std::exception &e)
         {
             PB_ERROR("LoadSettings: failed to read settings, using defaults (%s)", e.what());
+            MarkSettingsFile("/home/pi/pins/asiairSettings.json", false);
             this->ResetProperties();
         }
     }
@@ -286,7 +287,7 @@ namespace PowerBox
             root["powerPorts"][i]["bootState"] = this->powerBootstrap[i];
         }
 
-        if (SaveSettingsFile("/home/pi/pins/asiairSettings.json", root))
+        if (this->MarkSaved(SaveSettingsFile("/home/pi/pins/asiairSettings.json", root)))
             PB_DEBUG("Settings saved");
     }
 

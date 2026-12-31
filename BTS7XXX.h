@@ -99,6 +99,9 @@ namespace PowerBox
             bool isStatePending(void) const { return this->pending_ >= 0; }
 
             void resetOverCurrent(void);
+            /* Sets the flag of an over current before a restart of the process. A
+             * port that is still on is switched off by the next measurement. */
+            void restoreOverCurrent(void) { this->over_current_ = true; }
 
         private:
             bool sample_(SenseStats& stats);

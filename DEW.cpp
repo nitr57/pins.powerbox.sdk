@@ -139,6 +139,7 @@ namespace PowerBox
         if(!this->pwm_ok_)
         {
             PB_ERROR("Dew port %u: PWM could not be set up, the heater stays off (retried by auto mode or the next switch request: every second for a while if the channel is exported, else at most every 30 s)", this->port_);
+            this->pwm_error_.fail();
             // Exported but not writable yet (udev slow at boot): retry soon
             this->fast_retries_ = 0;
             this->next_retry_ = std::chrono::steady_clock::now() +
@@ -196,7 +197,10 @@ namespace PowerBox
             return false;
         }
 
-        PB_INFO("Dew port %u: PWM set up after a retry", this->port_);
+        if(this->pwm_error_.succeed())
+        {
+            PB_INFO("Dew port %u: PWM set up after a retry", this->port_);
+        }
         this->pwm_ok_ = true;
         return true;
     }
@@ -363,6 +367,13 @@ namespace PowerBox
             this->avg_time_ = now;
         }
 
+        // PWM lost and the switch-off failed as well: retried (after an over
+        // current this is done by the measurement below)
+        if(!this->pwm_ok_ && this->bts_->getState() != 0 && !this->bts_->getOverCurrent())
+        {
+            this->bts_->setState(0);
+        }
+
         // Measure properties. The heater current is chopped by the low-side PWM
         // (400 Hz): the over current check uses the current while on
         this->bts_->measureCurrent(this->appliedDuty_(), SenseMode::ON_PHASE);
@@ -475,12 +486,9 @@ namespace PowerBox
     }
 
     template <typename MCP>
-    void DewPortT<MCP>::setState(uint8_t state, uint8_t dc)
+    bool DewPortT<MCP>::setState(uint8_t state, uint8_t dc)
     {
-        if(!this->auto_mode_)
-        {
-            this->setState_(state, state != 0 ? dc : 0);
-        }
+        return !this->auto_mode_ && this->setState_(state, state != 0 ? dc : 0);
     }
 
     template <typename MCP>
@@ -506,17 +514,32 @@ namespace PowerBox
     }
 
     template <typename MCP>
-    void DewPortT<MCP>::stopHeating_(void)
+    void DewPortT<MCP>::pwmFailed_(void)
+    {
+        this->on_zero_ = false;
+        bool off = this->bts_->setState(0);
+        this->pwm_ok_ = false;
+        this->fast_retries_ = 0;
+        this->next_retry_ = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+
+        if(this->pwm_error_.fail())
+        {
+            PB_ERROR("Dew port %u: PWM could not be written, %s (PWM is set up again by the next request or auto mode)", this->port_, off ? "heater switched off" : "switch-off failed, retrying");
+        }
+    }
+
+    template <typename MCP>
+    bool DewPortT<MCP>::stopHeating_(void)
     {
         // The channel must keep running: the PIO PWM (pwm-pio-rp1, GPIO12) takes a
         // new duty over at the next period only, and disabling it freezes the pin
         // at its current level, which may be high (= full power)
-        this->pwm_->setDutyCycle(0);
-        this->pwm_->setState(1);
+        bool ok = this->pwm_->setDutyCycle(0);
+        return this->pwm_->setState(1) && ok;
     }
 
     template <typename MCP>
-    void DewPortT<MCP>::setState_(uint8_t state, uint8_t dutyCycle)
+    bool DewPortT<MCP>::setState_(uint8_t state, uint8_t dutyCycle)
     {
         this->on_zero_ = false;
 
@@ -528,7 +551,8 @@ namespace PowerBox
             this->bts_->setState(0);
             if(!this->retryPwm_())
             {
-                return;
+                // Off is off, also without the PWM
+                return state == 0 && this->bts_->getState() == 0;
             }
         }
 
@@ -539,20 +563,21 @@ namespace PowerBox
             this->stopHeating_();
             if(!state)
             {
-                this->bts_->setState(0);
+                return this->bts_->setState(0);
             }
-            else
-            {
-                PB_ERROR("Dew port %u: over current shutdown pending, request rejected", this->port_);
-            }
-            return;
+            PB_ERROR("Dew port %u: over current shutdown pending, request rejected", this->port_);
+            return false;
         }
 
         if(dutyCycle == 0)
         {
             // No power: the heater switch is off too, whatever the PWM pin does
-            this->stopHeating_();
-            this->bts_->setState(0);
+            if(!this->stopHeating_())
+            {
+                this->pwmFailed_();
+                return state == 0 && this->bts_->getState() == 0;
+            }
+            bool off = this->bts_->setState(0);
             this->on_zero_ = state != 0;
 
             // Switching on clears the over current flag, also with power 0
@@ -560,7 +585,7 @@ namespace PowerBox
             {
                 this->bts_->resetOverCurrent();
             }
-            return;
+            return off;
         }
 
         // Convert duty cycle to nano seconds
@@ -568,9 +593,12 @@ namespace PowerBox
         unsigned int dc = (unsigned int)(((uint64_t)period * dutyCycle) / 255);
 
         // Set duty cycle; the channel is never disabled (see stopHeating_)
-        this->pwm_->setDutyCycle(dc);
-        this->pwm_->setState(1);
-        this->bts_->setState(state != 0 ? 1 : 0);
+        if(period == 0 || !this->pwm_->setDutyCycle(dc) || !this->pwm_->setState(1))
+        {
+            this->pwmFailed_();
+            return false;
+        }
+        return this->bts_->setState(state != 0 ? 1 : 0);
     }
 
     /* Explicit instantiations for the supported ADC types */

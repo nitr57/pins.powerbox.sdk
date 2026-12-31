@@ -106,20 +106,20 @@ namespace PowerBox
     static constexpr float SUPPLY_SENSE_mV_PER_A = 1000.f / KILIS_BTS7006 * 1200.f;
 
     /* -------------------------------------------------------------------------
-     * PWM signal mapping (sysfs), mirroring PinsBoxDevice:
+     * PWM signal mapping, mirroring PinsBoxDevice (chips found by device tree):
      *   - GPIO13 (dew #2) and GPIO18 (PWM 12V port) use the RP1 hardware PWM
-     *     block, pwmchip0 channels 1 and 2.
+     *     block, channels 1 and 2.
      *   - GPIO12 (dew #1) uses the RP1 PIO via "dtoverlay=pwm-pio,gpio=12",
-     *     which exposes its own single-channel pwmchip (pwmchip1, channel 0).
-     *   - The buzzer (GPIO16) mirrors PinsBox on pwmchip2 channel 0.
+     *     which exposes its own single-channel pwmchip.
+     *   - The buzzer (GPIO16) uses the PIO in the same way (gpio=16).
      * ------------------------------------------------------------------------- */
-    static constexpr const char* DEW1_PWMCHIP   = "pwmchip1"; // GPIO12 (PIO, pwm-pio overlay)
+    static constexpr const char* DEW1_PWMCHIP   = PWM::RP1_PIO_GPIO12; // GPIO12 (PIO, pwm-pio overlay)
     static constexpr int         DEW1_PWMCH     = 0;
-    static constexpr const char* DEW2_PWMCHIP   = "pwmchip0"; // GPIO13 (HW PWM)
+    static constexpr const char* DEW2_PWMCHIP   = PWM::RP1_PWM0; // GPIO13 (HW PWM)
     static constexpr int         DEW2_PWMCH     = 1;
-    static constexpr const char* PWM12V_PWMCHIP = "pwmchip0"; // GPIO18 (HW PWM)
+    static constexpr const char* PWM12V_PWMCHIP = PWM::RP1_PWM0; // GPIO18 (HW PWM)
     static constexpr int         PWM12V_PWMCH   = 2;
-    static constexpr const char* BUZZER_PWMCHIP = "pwmchip2"; // GPIO16
+    static constexpr const char* BUZZER_PWMCHIP = PWM::RP1_PIO_GPIO16; // GPIO16
     static constexpr int         BUZZER_PWMCH   = 0;
 
     PinsBoxMiniDevice::PinsBoxMiniDevice(void)
@@ -202,6 +202,19 @@ namespace PowerBox
 
         this->dew_[0]->begin(DEN_DEW, DEW_PINS[0], DSEL_PIN, DS18_PINS[0], 0, 400, this->dewAuto[0], ADC_CH_ISENSE);
         this->dew_[1]->begin(DEN_DEW, DEW_PINS[1], DSEL_PIN, DS18_PINS[1], 1, 400, this->dewAuto[1], ADC_CH_ISENSE);
+
+        // Lockouts of an earlier process in this boot (a heater still on after a
+        // failed shutdown is switched off by the first measurement)
+        const unsigned dewLocks = this->dewLocks_.load(ReadBootId());
+        for(int i = 0; i < PINSBOXMINI_NUM_DEW_PORTS; ++i)
+        {
+            if(dewLocks & (1u << i))
+            {
+                this->dew_[i]->restoreOverCurrent();
+                this->dewOvercurrent[i] = 1;
+                PB_ERROR("Dew port %d: over current before the restart, stays off until it is switched on by hand or auto mode is switched off and on", i);
+            }
+        }
 
         // PWM 12V port — 2nd channel of the BTS7012 shared with 12V port #3
         // (DEN GPIO2, DSEL sel 1). On/off + 8-bit duty cycle, 6A limit.
@@ -320,6 +333,7 @@ namespace PowerBox
         }
 
         /* Start new listener thread */
+        this->MarkStatus(false);
         this->statusListenerRunning = true;
         this->sessionStart_ = std::chrono::steady_clock::now();
         this->statusListenerThread_ = std::thread(&PinsBoxMiniDevice::StatusListenerThreadFunc, this);
@@ -365,6 +379,7 @@ namespace PowerBox
             {
                 // Fetch MCP3202 data (fast SPI — runs every ~1s)
                 this->GetMCP3202Data();
+                this->MarkStatus();
             }
             catch (const std::exception &e)
             {
@@ -552,8 +567,8 @@ namespace PowerBox
         try {
             // Load environment settings
             if (root["environment"].isObject()) {
-                this->temperatureOffset = root["environment"].get("temperatureOffset", 0.0).asFloat();
-                this->humidityOffset = root["environment"].get("humidityOffset", 0.0).asFloat();
+                this->temperatureOffset = CheckedOffset("temperature", root["environment"].get("temperatureOffset", 0.0).asFloat());
+                this->humidityOffset = CheckedOffset("humidity", root["environment"].get("humidityOffset", 0.0).asFloat());
             }
 
             // Load power port bootstrap states
@@ -580,6 +595,7 @@ namespace PowerBox
             }
         } catch (const std::exception &e) {
             PB_ERROR("LoadSettings: failed to read settings, using defaults (%s)", e.what());
+            MarkSettingsFile(SETTINGS_FILE, false);
             this->ResetProperties();
         }
     }
@@ -605,7 +621,7 @@ namespace PowerBox
             root["dewPorts"][i]["autoThreshold"] = this->dewThreshold[i];
         }
 
-        if (SaveSettingsFile(SETTINGS_FILE, root)) {
+        if (this->MarkSaved(SaveSettingsFile(SETTINGS_FILE, root))) {
             PB_DEBUG("Settings saved");
         }
     }
@@ -714,6 +730,7 @@ namespace PowerBox
             this->dewProbe[i] = std::round(this->dew_[i]->getTemperature() * 100.0f) / 100.0f;
             this->dewPWM[i] = this->dew_[i]->getDutyCycle();
             this->dewState[i] = this->dew_[i]->getState();
+            this->saveDewLocks_();
         }
 
         // PWM 12V port
@@ -850,6 +867,16 @@ namespace PowerBox
         return this->setDewStateLocked_(i, state, state != 0 ? power : 0);
     }
 
+    void PinsBoxMiniDevice::saveDewLocks_(void)
+    {
+        unsigned mask = 0;
+        for(int i = 0; i < PINSBOXMINI_NUM_DEW_PORTS; ++i)
+        {
+            mask |= this->dew_[i]->getOverCurrent() ? 1u << i : 0u;
+        }
+        this->dewLocks_.save(mask);
+    }
+
     bool PinsBoxMiniDevice::setDewStateLocked_(int i, int state, int power)
     {
         // On auto mode, do nothing
@@ -857,13 +884,14 @@ namespace PowerBox
             return false;
         }
 
-        this->dew_[i]->setState(state, power);
+        bool ok = this->dew_[i]->setState(state, power);
 
         // Report what the hardware really does; switching clears the over
         // current flag: show it in the status at once
         this->dewState[i] = this->dew_[i]->getState();
         this->dewPWM[i] = this->dew_[i]->getDutyCycle();
         this->dewOvercurrent[i] = this->dew_[i]->getOverCurrent() ? 1 : 0;
+        this->saveDewLocks_();
 
         if (state != 0 && this->dewState[i] == 0)
         {
@@ -882,7 +910,8 @@ namespace PowerBox
             PB_ERROR("Dew port %d: could not be switched off", i);
             return false;
         }
-        return true;
+        // Failed switch or PWM writes are logged by the port
+        return ok;
     }
 
     bool PinsBoxMiniDevice::SetDewAutoMode(int i, int state)
@@ -898,6 +927,7 @@ namespace PowerBox
             // Auto mode on clears the over current flag: show it at once
             this->dewOvercurrent[i] = this->dew_[i]->getOverCurrent() ? 1 : 0;
             this->dewState[i] = this->dew_[i]->getState();
+            this->saveDewLocks_();
             if (state && !this->dew_[i]->isPwmOk())
             {
                 // No error return: the rest of the dew configuration must still be applied
@@ -944,7 +974,7 @@ namespace PowerBox
 
     bool PinsBoxMiniDevice::setPWMStateLocked_(int state, int power)
     {
-        this->pwm_->setState(state, power);
+        bool ok = this->pwm_->setState(state, power);
 
         // Report what the hardware really does (power is not range checked);
         // switching clears the over current flag: show it at once
@@ -969,7 +999,8 @@ namespace PowerBox
             PB_ERROR("PWM port: could not be switched off");
             return false;
         }
-        return true;
+        // Failed switch or PWM writes are logged by the port
+        return ok;
     }
 
     PB_ERROR_TYPE PinsBoxMiniDevice::Beep(int volume, int duration_ms)

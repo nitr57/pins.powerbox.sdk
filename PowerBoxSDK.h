@@ -281,7 +281,7 @@ extern "C"
         unsigned int index;         /* Which port to update */
         int enabled;                /* Enable/disable the dew heater */
         int autoMode;               /* Auto mode (automatic regulation) */
-        float autoThreshold;        /* Auto dew threshold gap [°C] (dew point - probe temperature) */
+        float autoThreshold;        /* Auto dew threshold [°C]: gap probe temperature - dew point below which the heater is on (full power at the dew point) */
         int power;                  /* Dew heater PWM value (0 to 2^pwmResolution-1, see PB_DEW_PORT_STATUS) */
         int overcurrentReset;   /* Reset overcurrent flag */
     } PB_DEW_PORT_CONFIG;
@@ -463,7 +463,10 @@ extern "C"
      * PinsBox / PinsBox Mini: PB_ERROR_COMMUNICATION if the port could not be
      * switched on (e.g. its PWM is not set up) or off, if enable/power is set
      * while the port is in auto mode, and for MASK_PORT_OVERCURRENT_RESET (not
-     * supported). */
+     * supported).
+     * PinsBox / PinsBox Mini: after an over current the port stays off, also in
+     * auto mode and after a restart of the process, until it is switched on by
+     * hand, auto mode is switched off and on, or Linux is restarted. */
     PBAPI PB_ERROR_TYPE PBSetDewPortConfig(int id, PB_DEW_PORT_CONFIG *config);
     PBAPI PB_ERROR_TYPE PBGetBuckPortConfig(int id, PB_BUCK_PORT_CONFIG *config);
     /* MASK_PORT_ENABLE and MASK_PORT_VOLTAGE are applied in one call
@@ -574,6 +577,23 @@ extern "C"
 
     /* Status and information */
     PBAPI PB_ERROR_TYPE PBGetStatus(int id, PB_DEVICE_STATUS *status);
+    /* Age of the values returned by the status functions: milliseconds since the
+     * last complete measurement (serial PowerBox: since the last status line for
+     * supply or ports, sent once per updateRate), -1 = none yet. The status
+     * functions return the last values with PB_SUCCESS also if the measurement
+     * does not run any more; the software over current check does not run then
+     * either. A single value that could not be measured is NaN and does not count
+     * as old. PB_ERROR_NOT_AVAILABLE on a device that does not measure (ASIAir,
+     * StellaVita, custom device). */
+    PBAPI PB_ERROR_TYPE PBGetStatusAge(int id, int *age_ms);
+    /* Number of times the settings (boot states, dew auto mode and threshold, buck
+     * target voltage, sensor offsets) could not be saved since the last successful
+     * save, 0 = everything is saved. The PBSet functions apply a value and return
+     * PB_SUCCESS also if it could not be saved (e.g. storage full or read-only):
+     * it is in use then, but lost at the next start. The next successful save
+     * stores all settings. PB_ERROR_NOT_AVAILABLE on a device without a settings
+     * file on this computer (serial PowerBox). */
+    PBAPI PB_ERROR_TYPE PBGetFailedSaves(int id, int *count);
     PBAPI PB_ERROR_TYPE PBGetWiFiStatus(int id, PB_WIFI_STATUS *status);
     PBAPI PB_ERROR_TYPE PBGetSupplyStatus(int id, PB_SUPPLY_STATUS *status);
     PBAPI PB_ERROR_TYPE PBGetPowerPortStatus(int id, PB_POWER_PORT_STATUS *status);

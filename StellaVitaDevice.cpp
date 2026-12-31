@@ -384,6 +384,7 @@ namespace PowerBox
         catch (const std::exception &e)
         {
             PB_ERROR("LoadSettings: failed to read settings, using defaults (%s)", e.what());
+            MarkSettingsFile("/home/pi/pins/stellavitaSettings.json", false);
             this->ResetProperties();
         }
     }
@@ -404,7 +405,7 @@ namespace PowerBox
             root["usbPorts"][i]["bootState"] = this->usbBootstrap[i];
         }
 
-        if (SaveSettingsFile("/home/pi/pins/stellavitaSettings.json", root))
+        if (this->MarkSaved(SaveSettingsFile("/home/pi/pins/stellavitaSettings.json", root)))
             PB_DEBUG("Settings saved");
     }
 

@@ -228,6 +228,7 @@ namespace PowerBox
         }
 
         /* Start new listener thread */
+        this->MarkStatus(false);
         this->statusListenerRunning = true;
         this->sessionStart_ = std::chrono::steady_clock::now();
         this->statusListenerThread_ = std::thread(&PinsBoxLightDevice::StatusListenerThreadFunc, this);
@@ -259,6 +260,7 @@ namespace PowerBox
             {
                 // Fetch MCP3202 data
                 this->GetMCP3202Data();
+                this->MarkStatus();
             }
             catch (const std::exception &e)
             {
@@ -401,6 +403,7 @@ namespace PowerBox
             }
         } catch (const std::exception &e) {
             PB_ERROR("LoadSettings: failed to read settings, using defaults (%s)", e.what());
+            MarkSettingsFile(SETTINGS_FILE, false);
             this->ResetProperties();
         }
     }
@@ -415,7 +418,7 @@ namespace PowerBox
             root["powerPorts"][i]["bootState"] = this->powerBootstrap[i];
         }
 
-        if (SaveSettingsFile(SETTINGS_FILE, root)) {
+        if (this->MarkSaved(SaveSettingsFile(SETTINGS_FILE, root))) {
             PB_DEBUG("Settings saved");
         }
     }

@@ -101,21 +101,8 @@ namespace PowerBox
     static const uint8_t *DS18_PINS = &PINS[26];
 
     /* Boot states are applied once per Linux boot. The marker holds the boot id
-     * of the boot in which they were applied; /run/lock is a tmpfs (cleared at
-     * every boot), the boot id protects against a /run/lock that is not. */
+     * of the boot in which they were applied (see BootStore.h). */
     static const char *BOOT_MARKER = "/run/lock/pinsbox.boot";
-
-    static std::string ReadBootId(void)
-    {
-        std::ifstream ifs("/proc/sys/kernel/random/boot_id");
-        std::string id;
-        if(!(ifs >> id))
-        {
-            PB_ERROR("PinsBox: boot id not readable, boot states are applied");
-            return "";
-        }
-        return id;
-    }
 
     static bool IsSameBoot(const std::string &bootId)
     {
@@ -131,46 +118,10 @@ namespace PowerBox
 
     static void WriteBootMarker(const std::string &bootId)
     {
-        // Atomic (temp file + rename), so a reader never sees an empty marker;
-        // readable for every user (root and a normal user may both start the SDK)
-        // The temp file is created exclusively (never follows or reuses an
-        // existing path in the world writable directory); a leftover is removed once
-        std::string tmp = std::string(BOOT_MARKER) + "." + std::to_string(getpid());
-        const int flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC;
-        int fd = open(tmp.c_str(), flags, 0644);
-        if(fd < 0 && errno == EEXIST)
+        std::string error;
+        if(!WriteBootFile(BOOT_MARKER, bootId + "\n", error))
         {
-            unlink(tmp.c_str());
-            fd = open(tmp.c_str(), flags, 0644);
-        }
-        if(fd < 0)
-        {
-            int err = errno;
-            PB_ERROR("PinsBox: boot marker %s could not be written (%s), boot states will be applied again at the next start", BOOT_MARKER, strerror(err));
-            return;
-        }
-
-        std::string data = bootId + "\n";
-        int err = 0;
-        ssize_t written = write(fd, data.c_str(), data.size());
-        bool ok = written == (ssize_t)data.size();
-        if(written < 0)
-        {
-            err = errno;  // a short write leaves err 0 ("short write")
-        }
-        fchmod(fd, 0644);
-        close(fd);
-
-        if(ok && rename(tmp.c_str(), BOOT_MARKER) != 0)
-        {
-            ok = false;
-            err = errno;
-        }
-
-        if(!ok)
-        {
-            PB_ERROR("PinsBox: boot marker %s could not be written (%s), boot states will be applied again at the next start", BOOT_MARKER, err ? strerror(err) : "short write");
-            unlink(tmp.c_str());
+            PB_ERROR("PinsBox: boot marker %s could not be written (%s), boot states will be applied again at the next start", BOOT_MARKER, error.c_str());
         }
     }
 
@@ -291,6 +242,10 @@ namespace PowerBox
         // First SDK start in this Linux boot: apply the boot states. Later starts
         // (e.g. NINA restarted) take the current port states over.
         const std::string bootId = ReadBootId();
+        if(bootId.empty())
+        {
+            PB_ERROR("PinsBox: boot id not readable, boot states are applied");
+        }
         const bool sameBoot = IsSameBoot(bootId);
         if(sameBoot)
         {
@@ -381,13 +336,26 @@ namespace PowerBox
 
         // Dew ports
         this->dew_ = new DewPort*[PINSBOX_NUM_DEW_PORTS];
-        this->dew_[0] = new DewPort(*this->gpio_, *this->adc_, "pwmchip0", 1);
-        this->dew_[1] = new DewPort(*this->gpio_, *this->adc_, "pwmchip1", 0);
+        this->dew_[0] = new DewPort(*this->gpio_, *this->adc_, PWM::RP1_PWM0, 1);       // GPIO13
+        this->dew_[1] = new DewPort(*this->gpio_, *this->adc_, PWM::RP1_PIO_GPIO12, 0); // GPIO12
 
         // Initialize Dew ports
         // Dew ports have no boot state: off at the first start, taken over later
         this->dew_[0]->begin(DEWDEN_PIN, DEW_PINS[1], DSEL_PIN, DS18_PINS[0], 1, 400, this->dewAuto[0], 2, this->gpio_->keptValue(DEW_PINS[1]), 0);
         this->dew_[1]->begin(DEWDEN_PIN, DEW_PINS[0], DSEL_PIN, DS18_PINS[1], 0, 400, this->dewAuto[1], 2, this->gpio_->keptValue(DEW_PINS[0]), 1);
+
+        // Lockouts of an earlier process in this boot (a heater still on after a
+        // failed shutdown is switched off by the first measurement)
+        const unsigned dewLocks = this->dewLocks_.load(bootId);
+        for(int i = 0; i < PINSBOX_NUM_DEW_PORTS; ++i)
+        {
+            if(dewLocks & (1u << i))
+            {
+                this->dew_[i]->restoreOverCurrent();
+                this->dewOvercurrent[i] = 1;
+                PB_ERROR("Dew port %d: over current before the restart, stays off until it is switched on by hand or auto mode is switched off and on", i);
+            }
+        }
 
         // Initialize adjustable ports
         this->buck_ = new BuckPort(*this->gpio_, *this->adc_, "/dev/i2c-10", 0x60);
@@ -433,8 +401,8 @@ namespace PowerBox
         this->pwmState = this->pwm_->getState();
         this->pwmPWM = this->pwm_->getDutyCycle();
 
-        // Initialize buzzer PWM on GPIO16 (pwmchip2, channel 0)
-        this->buzzer_ = new Buzzer("pwmchip2", 0);
+        // Initialize buzzer PWM on GPIO16 (RP1 PIO, own chip)
+        this->buzzer_ = new Buzzer(PWM::RP1_PIO_GPIO16, 0);
         this->buzzer_->begin();
 
         // Later starts in this boot take the states over, but only once the boot
@@ -601,6 +569,7 @@ namespace PowerBox
         }
 
         /* Start new listener thread */
+        this->MarkStatus(false);
         this->statusListenerRunning = true;
         this->sessionStart_ = std::chrono::steady_clock::now();
         this->statusListenerThread_ = std::thread(&PinsBoxDevice::StatusListenerThreadFunc, this);
@@ -646,6 +615,7 @@ namespace PowerBox
             {
                 // Fetch MCP3208 data (fast SPI/I2C — runs every ~1s)
                 this->GetMCP3208Data();
+                this->MarkStatus();
             }
             catch (const std::exception &e)
             {
@@ -838,8 +808,8 @@ namespace PowerBox
 
             // Load environment settings
             if (root["environment"].isObject()) {
-                this->temperatureOffset = root["environment"].get("temperatureOffset", 0.0).asFloat();
-                this->humidityOffset = root["environment"].get("humidityOffset", 0.0).asFloat();
+                this->temperatureOffset = CheckedOffset("temperature", root["environment"].get("temperatureOffset", 0.0).asFloat());
+                this->humidityOffset = CheckedOffset("humidity", root["environment"].get("humidityOffset", 0.0).asFloat());
             }
 
             // Load power port bootstrap states
@@ -885,6 +855,7 @@ namespace PowerBox
             }
         } catch (const std::exception &e) {
             PB_ERROR("LoadSettings: failed to read settings, using defaults (%s)", e.what());
+            MarkSettingsFile(SETTINGS_FILE, false);
             this->ResetProperties();
         }
     }
@@ -924,10 +895,11 @@ namespace PowerBox
             root["buckPorts"][0]["bootState"] = this->buckBootstrap;
             root["buckPorts"][0]["targetVoltage"] = this->buckVset;
 
-            if (SaveSettingsFile(SETTINGS_FILE, root)) {
+            if (this->MarkSaved(SaveSettingsFile(SETTINGS_FILE, root))) {
                 PB_DEBUG("Settings saved");
             }
         } catch (const std::exception &e) {
+            this->MarkSaved(false);
             PB_ERROR("SaveSettings: %s", e.what());
         }
     }
@@ -1073,6 +1045,7 @@ namespace PowerBox
             this->dewProbe[i] = std::round(this->dew_[i]->getTemperature() * 100.0f) / 100.0f;
             this->dewPWM[i] = this->dew_[i]->getDutyCycle();
             this->dewState[i] = this->dew_[i]->getState();
+            this->saveDewLocks_();
         }
 
         // Adjustable ports
@@ -1242,6 +1215,16 @@ namespace PowerBox
         return this->setDewStateLocked_(i, state, state != 0 ? power : 0);
     }
 
+    void PinsBoxDevice::saveDewLocks_(void)
+    {
+        unsigned mask = 0;
+        for(int i = 0; i < PINSBOX_NUM_DEW_PORTS; ++i)
+        {
+            mask |= this->dew_[i]->getOverCurrent() ? 1u << i : 0u;
+        }
+        this->dewLocks_.save(mask);
+    }
+
     bool PinsBoxDevice::setDewStateLocked_(int i, int state, int power)
     {
         // On auto mode, do nothing
@@ -1249,13 +1232,14 @@ namespace PowerBox
             return false;
         }
 
-        this->dew_[i]->setState(state, power);
+        bool ok = this->dew_[i]->setState(state, power);
 
         // Report what the hardware really does; switching clears the over
         // current flag: show it in the status at once
         this->dewState[i] = this->dew_[i]->getState();
         this->dewPWM[i] = this->dew_[i]->getDutyCycle();
         this->dewOvercurrent[i] = this->dew_[i]->getOverCurrent() ? 1 : 0;
+        this->saveDewLocks_();
 
         if (state != 0 && this->dewState[i] == 0)
         {
@@ -1274,7 +1258,8 @@ namespace PowerBox
             PB_ERROR("Dew port %d: could not be switched off", i);
             return false;
         }
-        return true;
+        // Failed switch or PWM writes are logged by the port
+        return ok;
     }
 
     bool PinsBoxDevice::SetDewAutoMode(int i, int state)
@@ -1286,6 +1271,7 @@ namespace PowerBox
             // Auto mode on clears the over current flag: show it at once
             this->dewOvercurrent[i] = this->dew_[i]->getOverCurrent() ? 1 : 0;
             this->dewState[i] = this->dew_[i]->getState();
+            this->saveDewLocks_();
             if (state && !this->dew_[i]->isPwmOk())
             {
                 // No error return: the rest of the dew configuration must still be applied
@@ -1381,7 +1367,7 @@ namespace PowerBox
 
     bool PinsBoxDevice::setPWMStateLocked_(int state, int power)
     {
-        this->pwm_->setState(state, power);
+        bool ok = this->pwm_->setState(state, power);
 
         // Report what the hardware really does (power is not range checked);
         // switching clears the over current flag: show it at once
@@ -1406,7 +1392,8 @@ namespace PowerBox
             PB_ERROR("PWM port: could not be switched off");
             return false;
         }
-        return true;
+        // Failed switch or PWM writes are logged by the port
+        return ok;
     }
 
 
