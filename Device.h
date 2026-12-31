@@ -211,7 +211,8 @@ namespace PowerBox
         int usbOvercurrent[PB_MAX_USB_PORTS] = {0};
         int usbReadOnly[PB_MAX_USB_PORTS] = {0};
         float dewCurrent[PB_MAX_DEW_PORTS] = {0.0f};
-        float dewProbe[PB_MAX_DEW_PORTS] = {-127.0f};
+        float dewProbe[PB_MAX_DEW_PORTS] = {-127.0f, -127.0f};  // no valid value yet
+        static_assert(PB_MAX_DEW_PORTS == 2, "initialize every dewProbe element");
         int dewPWM[PB_MAX_DEW_PORTS] = {0};
         int dewState[PB_MAX_DEW_PORTS] = {0};
         int dewPwmResolution = 0;
