@@ -429,7 +429,7 @@ namespace PowerBox
         {
             std::lock_guard<std::mutex> lock(this->hwMutex_);
             this->supply_->measureCurrent();
-            this->supply12A = this->supply_->getCurrent_mA() * 0.001f;
+            this->supply12A = this->supply_->getCurrent_A();
             this->supply12V = this->adc_->analogReadAverage(1, 20, 0) * (36e3 + 4.7e3) / 4.7e3 * 0.001f;
         }
 
@@ -437,18 +437,24 @@ namespace PowerBox
         // Time delta: 1 second = 1/3600 hours
         float timeDeltaHours = 1.0f / 3600.0f;
 
-        // Ah = Amps * Hours
-        this->supply12Ah += this->supply12A * timeDeltaHours;
+        // Ah = Amps * Hours (not counted while not measured, NaN)
+        if(std::isfinite(this->supply12A))
+        {
+            this->supply12Ah += this->supply12A * timeDeltaHours;
+        }
 
         // Wh = Volts * Amps * Hours
-        this->supply12Wh += this->supply12V * this->supply12A * timeDeltaHours;
+        if(std::isfinite(this->supply12V * this->supply12A))
+        {
+            this->supply12Wh += this->supply12V * this->supply12A * timeDeltaHours;
+        }
 
         // PWR ports
         for(int i = 0; i < PINSBOX_NUM_POWER_PORTS; ++i)
         {
             std::lock_guard<std::mutex> lock(this->hwMutex_);
             this->pwr_[i]->measureCurrent();
-            this->powerCurrent[i] = this->pwr_[i]->getCurrent_mA() * 0.001f;
+            this->powerCurrent[i] = this->pwr_[i]->getCurrent_A();
             this->powerOvercurrent[i] = this->pwr_[i]->getOverCurrent() ? 1 : 0;
             // Track the driver state, it changes on its own on an over current shutdown
             this->powerState[i] = this->powerReadOnly[i] ? 1 : this->pwr_[i]->getState();

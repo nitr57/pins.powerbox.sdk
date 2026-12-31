@@ -87,7 +87,11 @@ namespace PowerBox
              * flags an over current per measurement. */
             void measureCurrent(float duty = 1.f, SenseMode mode = SenseMode::STATIC);
 
+            /* Last evaluated current, kept while the port cannot be measured */
             uint16_t getCurrent_mA(void) const { return this->current_mA_; }
+            /* As reported to the user: NaN if the port is on, but could not be
+             * measured NOT_EVALUATED_LIMIT times in a row */
+            float getCurrent_A(void) const;
             uint8_t getState(void) const;
             uint8_t getOverCurrent(void) const;
 
@@ -101,6 +105,7 @@ namespace PowerBox
 
             static constexpr float IMMEDIATE_FACTOR = 1.5f;
             static constexpr int TRIP_COUNT = 2;
+            static constexpr int NOT_EVALUATED_LIMIT = 5;     // measurements in a row: current unknown
             static constexpr float FAULT_SHARE = 0.9f;        // share of saturated samples: BTS fault
             static constexpr int SATURATED_MIN = 2;           // saturated samples: above the range
             static constexpr int ON_SAMPLES_MIN = 3;          // on-phase samples needed (ON_PHASE)
@@ -165,6 +170,7 @@ namespace PowerBox
             // in a row, first measurement after switching on
             int above_count_;
             int saturated_count_;
+            int not_evaluated_;
             std::chrono::steady_clock::time_point last_above_;
             bool settling_;
 
@@ -204,7 +210,7 @@ namespace PowerBox
         virtual void     setName(const std::string& name) = 0;
         virtual bool     setState(uint8_t state) = 0;
         virtual void     measureCurrent() = 0;
-        virtual uint16_t getCurrent_mA() const = 0;
+        virtual float    getCurrent_A() const = 0;
         virtual uint8_t  getState() const = 0;
         virtual uint8_t  getOverCurrent() const = 0;
     };
@@ -222,7 +228,7 @@ namespace PowerBox
         void     setName(const std::string& name) override { bts_.setName(name); }
         bool     setState(uint8_t state) override          { return bts_.setState(state); }
         void     measureCurrent() override                 { bts_.measureCurrent(); }
-        uint16_t getCurrent_mA() const override            { return bts_.getCurrent_mA(); }
+        float    getCurrent_A() const override             { return bts_.getCurrent_A(); }
         uint8_t  getState() const override                 { return bts_.getState(); }
         uint8_t  getOverCurrent() const override           { return bts_.getOverCurrent(); }
     };

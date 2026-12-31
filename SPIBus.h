@@ -27,6 +27,7 @@
 
 #include "ErrorThrottle.h"
 #include "PowerBoxLogging.h"
+#include <string>
 #include <vector>
 #include <fcntl.h>
 #include <unistd.h>
@@ -39,29 +40,49 @@ namespace PowerBox
     class SPIBus {
         private:
             int fd;
+            std::string device_;
             uint8_t mode = 0;
             uint8_t bits = 8;
             uint32_t speed = 1000000; // 1MHz
             bool connected_ = false;
             // Rate limits the log of failing transfers (each sample is one)
-            ErrorThrottle transfer_error_;
+            ErrorThrottle transfer_error_{std::chrono::seconds(600)};
+            ErrorThrottle open_error_{std::chrono::seconds(600)};
 
         public:
-            SPIBus(const char* device) {
-                fd = open(device, O_RDWR);
-                if (fd < 0) {
-                    PB_ERROR("SPI: failed to open %s (dtparam=spi=on in config.txt?)", device);
-                    fd = -1;
-                    connected_ = false;
-                } else {
-                    connected_ = true;
-                }
+            SPIBus(const char* device) : fd(-1), device_(device) {
+                reopen();
             }
 
-            ~SPIBus() { 
+            ~SPIBus() {
+                disconnect();
+            }
+
+            SPIBus(const SPIBus&) = delete;
+            SPIBus& operator=(const SPIBus&) = delete;
+
+            /* Opens the device (again), begin() must follow */
+            bool reopen() {
+                disconnect();
+                fd = open(device_.c_str(), O_RDWR | O_CLOEXEC);
+                if (fd < 0) {
+                    if (open_error_.fail()) {
+                        PB_ERROR("SPI: failed to open %s (dtparam=spi=on in config.txt?), retried", device_.c_str());
+                    }
+                    fd = -1;
+                    return false;
+                }
+                open_error_.succeed();
+                connected_ = true;
+                return true;
+            }
+
+            void disconnect() {
                 if (fd >= 0) {
                     close(fd);
                 }
+                fd = -1;
+                connected_ = false;
             }
 
             bool isConnected() const {
@@ -91,13 +112,13 @@ namespace PowerBox
                 }
             }
 
-            void transfer(const std::vector<uint8_t>& tx, std::vector<uint8_t>& rx) {
+            /* false: nothing valid was read */
+            bool transfer(const std::vector<uint8_t>& tx, std::vector<uint8_t>& rx) {
                 if (!connected_) {
                     if (transfer_error_.fail()) {
-                        PB_ERROR("SPI: transfer on a bus that is not open, reads 0 (%u times)", transfer_error_.failures());
+                        PB_ERROR("SPI: transfer on a bus that is not open (%u times)", transfer_error_.failures());
                     }
-                    rx.resize(tx.size(), 0);
-                    return;
+                    return false;
                 }
 
                 if (rx.size() < tx.size()) {
@@ -116,10 +137,12 @@ namespace PowerBox
                     if (transfer_error_.fail()) {
                         PB_ERROR("SPI: transfer failed (%u times)", transfer_error_.failures());
                     }
+                    return false;
                 }
-                else if (transfer_error_.succeed()) {
+                if (transfer_error_.succeed()) {
                     PB_INFO("SPI: transfers work again");
                 }
+                return true;
             }
     };
 } /* namespace PowerBox */

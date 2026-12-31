@@ -968,7 +968,7 @@ namespace PowerBox
         {
             std::lock_guard<std::mutex> lock(this->hwMutex_);
             this->supply_->measureCurrent();
-            this->supply12A = this->supply_->getCurrent_mA() * 0.001f;
+            this->supply12A = this->supply_->getCurrent_A();
             this->supply12V = this->adc_->analogReadAverage(1, 20, 0) * (36e3 + 4.7e3) / 4.7e3 * 0.001f;
             this->supply5V = this->adc_->analogReadAverage(0, 20, 0) * (35.7e3 + 10e3) / 10e3 * 0.001f;
         }
@@ -979,11 +979,17 @@ namespace PowerBox
         {
             float timeDeltaHours = std::chrono::duration<float>(now - this->lastEnergyUpdate_).count() / 3600.0f;
 
-            // Ah = Amps * Hours
-            this->supply12Ah += this->supply12A * timeDeltaHours;
+            // Ah = Amps * Hours (not counted while not measured, NaN)
+            if(std::isfinite(this->supply12A))
+            {
+                this->supply12Ah += this->supply12A * timeDeltaHours;
+            }
 
             // Wh = Volts * Amps * Hours
-            this->supply12Wh += this->supply12V * this->supply12A * timeDeltaHours;
+            if(std::isfinite(this->supply12V * this->supply12A))
+            {
+                this->supply12Wh += this->supply12V * this->supply12A * timeDeltaHours;
+            }
         }
         this->lastEnergyUpdate_ = now;
         this->energyUpdateInitialized_ = true;
@@ -993,7 +999,7 @@ namespace PowerBox
         {
             std::lock_guard<std::mutex> lock(this->hwMutex_);
             this->pwr_[i]->measureCurrent();
-            this->powerCurrent[i] = this->pwr_[i]->getCurrent_mA() * 0.001f;
+            this->powerCurrent[i] = this->pwr_[i]->getCurrent_A();
             this->powerOvercurrent[i] = this->pwr_[i]->getOverCurrent() ? 1 : 0;
             // Track the driver state, it changes on its own on an over current shutdown
             this->powerState[i] = i == 0 ? 1 : this->pwr_[i]->getState();
@@ -1032,7 +1038,7 @@ namespace PowerBox
         {
             std::lock_guard<std::mutex> lock(this->hwMutex_);
             this->dew_[i]->update(this->dewPoint, this->dewThreshold[i], this->envUpdateRate);
-            this->dewCurrent[i] = this->dew_[i]->getCurrent_mA() * 0.001f;
+            this->dewCurrent[i] = this->dew_[i]->getCurrent_A();
             this->dewOvercurrent[i] = this->dew_[i]->getOverCurrent() ? 1 : 0;
             this->dewProbe[i] = std::round(this->dew_[i]->getTemperature() * 100.0f) / 100.0f;
             this->dewPWM[i] = this->dew_[i]->getDutyCycle();
@@ -1048,7 +1054,7 @@ namespace PowerBox
             this->buckVmax = this->buck_->getMaxVoltage();
             this->buckVset = this->buck_->getTargetVoltage();
             this->buckVoltage = this->buck_->getVoltage();
-            this->buckCurrent = this->buck_->getCurrent_mA() * 0.001f;
+            this->buckCurrent = this->buck_->getCurrent_A();
             this->buckOvercurrent = this->buck_->getOverCurrent() ? 1 : 0;
             this->buckOvervoltage = this->buck_->getOverVoltage() ? 1 : 0;
             this->buckState = this->buck_->getState();
@@ -1057,7 +1063,7 @@ namespace PowerBox
         {
             std::lock_guard<std::mutex> lock(this->hwMutex_);
             this->pwm_->measureCurrent();
-            this->pwmCurrent = this->pwm_->getCurrent_mA() * 0.001f;
+            this->pwmCurrent = this->pwm_->getCurrent_A();
             this->pwmOvercurrent = this->pwm_->getOverCurrent() ? 1 : 0;
             this->pwmState = this->pwm_->getState();
             this->pwmPWM = this->pwm_->getDutyCycle();

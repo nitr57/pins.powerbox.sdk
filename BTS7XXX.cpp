@@ -29,6 +29,7 @@
 #include <cmath>
 #include <cstdio>
 #include <algorithm>
+#include <limits>
 #include <thread>
 #include <chrono>
 
@@ -63,6 +64,7 @@ namespace PowerBox
         this->coupling_  = 0.f;
         this->above_count_ = 0;
         this->saturated_count_ = 0;
+        this->not_evaluated_ = 0;
         this->settling_ = true;
         this->sense_dirty_ = false;
         this->per_duty_mA_ = 0.f;
@@ -353,8 +355,10 @@ namespace PowerBox
         if(!released || !this->sample_(st) || st.n == 0)
         {
             // Not evaluated: the last current is kept, the trip state too
+            this->not_evaluated_ = std::min(this->not_evaluated_ + 1, NOT_EVALUATED_LIMIT);
             return;
         }
+        this->not_evaluated_ = 0;
 
         const float mA_per_mV = (float)kILIS / this->rsense_;
         const float limit_mA = this->max_current_ * mA_per_mV;
@@ -499,6 +503,17 @@ namespace PowerBox
     }
 
     template <typename MCP, uint16_t kILIS>
+    float BTS7XXX_<MCP, kILIS>::getCurrent_A(void) const
+    {
+        const bool on = this->enabled_ == true || this->pwr_pin_ == UINT8_MAX;
+        if(on && this->not_evaluated_ >= NOT_EVALUATED_LIMIT)
+        {
+            return std::numeric_limits<float>::quiet_NaN();
+        }
+        return this->current_mA_ * 0.001f;
+    }
+
+    template <typename MCP, uint16_t kILIS>
     uint8_t BTS7XXX_<MCP, kILIS>::getState(void) const
     {
         if(this->init_ == true)
@@ -534,6 +549,11 @@ namespace PowerBox
         SenseStats idle;
         std::this_thread::sleep_for(std::chrono::microseconds(IDLE_WAIT_US));
         this->mcp_->analogReadStats(this->mcp_ch_, 2, 0, idle);
+        if(idle.n == 0)
+        {
+            // ADC not readable (logged there)
+            return false;
+        }
         if(idle.max_mV > IDLE_LIMIT_mV)
         {
             // Second look: the sense of the port measured just before may still decay

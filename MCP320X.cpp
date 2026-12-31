@@ -30,9 +30,13 @@
 #include <chrono>
 #include <vector>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace PowerBox
 {
+    static constexpr uint32_t SPI_SPEED = 1000000;
+
     template <uint8_t NCH, uint8_t BIT>
     MCP320X_<NCH, BIT>::MCP320X_(const GPIOManager& gpio)
     {
@@ -57,15 +61,58 @@ namespace PowerBox
     template <uint8_t NCH, uint8_t BIT>
     void MCP320X_<NCH, BIT>::begin(float vRef)
     {
-        if (!this->spi_ || !this->spi_->isConnected()) {
-            PB_ERROR("MCP320X: SPI bus not available, no current / voltage measurement");
+        // Also without a bus: it is opened later (see ready_), the measuring range
+        // must be known then
+        this->v_ref_ = vRef;
+        this->last_ok_ = std::chrono::steady_clock::now();
+        this->next_open_ = this->last_ok_ + REOPEN_INTERVAL;
+
+        if (!this->spi_->isConnected()) {
+            PB_ERROR("MCP320X: SPI bus not available, no current / voltage measurement and no over current check of the 12 V side (retried)");
+            this->read_error_.fail();
             this->init_ = false;
             return;
         }
 
-        this->v_ref_ = vRef;
-        this->spi_->begin(1000000, 8, 0);
+        this->spi_->begin(SPI_SPEED, 8, 0);
         this->init_ = true;
+    }
+
+    template <uint8_t NCH, uint8_t BIT>
+    bool MCP320X_<NCH, BIT>::ready_(void) const
+    {
+        if (this->init_) {
+            return true;
+        }
+
+        auto now = std::chrono::steady_clock::now();
+        if (now < this->next_open_) {
+            return false;
+        }
+        this->next_open_ = now + REOPEN_INTERVAL;
+
+        if (!this->spi_->reopen()) {
+            return false;
+        }
+        this->spi_->begin(SPI_SPEED, 8, 0);
+        this->last_ok_ = now;
+        this->init_ = true;
+        return true;
+    }
+
+    template <uint8_t NCH, uint8_t BIT>
+    bool MCP320X_<NCH, BIT>::failed_(void) const
+    {
+        // Every sample of every port would log: rate limited
+        if (this->read_error_.fail()) {
+            PB_ERROR("MCP320X: ADC not readable, no current / voltage measurement and no over current check of the 12 V side while it lasts (%u times)", this->read_error_.failures());
+        }
+
+        // Open, but nothing works for a while: open it again
+        if (this->init_ && std::chrono::steady_clock::now() - this->last_ok_ > REOPEN_INTERVAL) {
+            this->init_ = false;
+        }
+        return false;
     }
 
     template <uint8_t NCH, uint8_t BIT>
@@ -75,14 +122,10 @@ namespace PowerBox
     }
 
     template <uint8_t NCH, uint8_t BIT>
-    uint16_t MCP320X_<NCH, BIT>::analogRead(uint8_t ch) const
+    bool MCP320X_<NCH, BIT>::analogRead(uint8_t ch, uint16_t& raw) const
     {
-        if (!this->init_ || !this->spi_ || !this->spi_->isConnected()) {
-            // Every sample of every port would log: rate limited
-            if (this->read_error_.fail()) {
-                PB_ERROR("MCP320X: read without a working SPI bus, the measurements read 0 (%u times)", this->read_error_.failures());
-            }
-            return 0;
+        if (!this->ready_()) {
+            return this->failed_();
         }
 
         std::vector<uint8_t> tx;
@@ -94,68 +137,78 @@ namespace PowerBox
         tx.push_back(0x00);
 
         // Perform single SPI transaction with all 3 bytes
-        this->spi_->transfer(tx, rx);
+        if (!this->spi_->transfer(tx, rx) || rx.size() < 3) {
+            return this->failed_();
+        }
+
+        this->last_ok_ = std::chrono::steady_clock::now();
+        if (this->read_error_.succeed()) {
+            PB_INFO("MCP320X: ADC readable again, currents are measured and checked");
+        }
 
         // Extract the 12-bit result from bytes 1 and 2
-        if (rx.size() >= 3) {
-            uint8_t msb = rx[1];
-            uint8_t lsb = rx[2];
-            return ((msb << 8) | lsb) & 0xFFF;
-        }
-
-        return 0;
+        raw = ((rx[1] << 8) | rx[2]) & 0xFFF;
+        return true;
     }
 
     template <uint8_t NCH, uint8_t BIT>
-    uint16_t MCP320X_<NCH, BIT>::analogReadAverage(uint8_t ch, uint8_t n, uint16_t delay_us) const
+    float MCP320X_<NCH, BIT>::analogReadAverage(uint8_t ch, uint8_t n, uint16_t delay_us) const
     {
-        if(n == 0)
-        {
-            return 0;
-        }
-
-        float adc = 0.f;
-
-        for(uint8_t i = 0; i < n; ++i)
-        {
-            adc += this->analogRead(ch);
-            std::this_thread::sleep_for(std::chrono::microseconds(delay_us));
-        }
-
-        // Divide by n to average the samples
-        adc /= n;
-
-        // Obtain the analog value
-        adc = adc * this->v_ref_ * 1e3f / (1 << BIT);
-
-        // Convert it back to the analog value using digital range
-        // and reference voltage
-        return adc;
-    }
-
-    template <uint8_t NCH, uint8_t BIT>
-    void MCP320X_<NCH, BIT>::analogReadStats(uint8_t ch, uint8_t n, uint16_t delay_us, SenseStats& stats) const
-    {
-        stats = SenseStats();
-        if(n == 0)
-        {
-            return;
-        }
-
-        uint16_t raw[255];
         uint32_t sum = 0;
-        uint16_t lo = 0xFFFF;
-        uint16_t hi = 0;
-        for(uint8_t i = 0; i < n; ++i)
+        int valid = 0;
+
+        // Ends early once more than half of the reads failed
+        for(int i = 0; i < n && (i - valid) * 2 <= n; ++i)
         {
-            raw[i] = this->analogRead(ch);
-            sum += raw[i];
-            lo = std::min(lo, raw[i]);
-            hi = std::max(hi, raw[i]);
+            uint16_t raw = 0;
+            if(this->analogRead(ch, raw))
+            {
+                sum += raw;
+                ++valid;
+            }
             if(delay_us > 0)
             {
                 std::this_thread::sleep_for(std::chrono::microseconds(delay_us));
             }
+        }
+
+        if(valid == 0 || (n - valid) * 2 > n)
+        {
+            return std::numeric_limits<float>::quiet_NaN();
+        }
+
+        // Average as whole mV, using the digital range and the reference voltage
+        return std::floor((float)sum / valid * this->v_ref_ * 1e3f / (1 << BIT));
+    }
+
+    template <uint8_t NCH, uint8_t BIT>
+    void MCP320X_<NCH, BIT>::analogReadStats(uint8_t ch, uint8_t count, uint16_t delay_us, SenseStats& stats) const
+    {
+        stats = SenseStats();
+
+        // Valid samples only; ends early once more than half of the reads failed
+        uint16_t raw[255];
+        int n = 0;
+        uint32_t sum = 0;
+        uint16_t lo = 0xFFFF;
+        uint16_t hi = 0;
+        for(int i = 0; i < count && (i - n) * 2 <= count; ++i)
+        {
+            if(this->analogRead(ch, raw[n]))
+            {
+                sum += raw[n];
+                lo = std::min(lo, raw[n]);
+                hi = std::max(hi, raw[n]);
+                ++n;
+            }
+            if(delay_us > 0)
+            {
+                std::this_thread::sleep_for(std::chrono::microseconds(delay_us));
+            }
+        }
+        if(n == 0 || (count - n) * 2 > count)
+        {
+            return;
         }
 
         const uint16_t full = (1 << BIT) - 1;
@@ -174,7 +227,7 @@ namespace PowerBox
         if(hi - lo >= SPREAD_MIN)
         {
             uint16_t split = (uint16_t)((lo + hi) / 2);
-            for(uint8_t i = 0; i < n; ++i)
+            for(int i = 0; i < n; ++i)
             {
                 if(raw[i] > split)
                 {
@@ -189,7 +242,7 @@ namespace PowerBox
             stats.on_count = nUpper;
         }
 
-        for(uint8_t i = 0; i < n; ++i)
+        for(int i = 0; i < n; ++i)
         {
             if(raw[i] >= satLevel)
             {

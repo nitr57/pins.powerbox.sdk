@@ -74,7 +74,7 @@ namespace PowerBox
 
             void measureCurrent(void);
 
-            uint16_t getCurrent_mA(void) const { return this->bts_->getCurrent_mA(); }
+            float getCurrent_A(void) const { return this->bts_->getCurrent_A(); }
             uint8_t getState(void) const { return this->bts_->getState(); }
             float getVoltage(void) const;
             float getTargetVoltage(void) const { return this->voltage_target_ * 0.001f; }
@@ -168,7 +168,7 @@ namespace PowerBox
             /* See BTS7XXX_::setSenseOffset (PinsBox Mini) */
             void setSenseOffset(float offset_mV, float coupling = 0.f) { this->bts_->setSenseOffset(offset_mV, coupling); }
 
-            uint16_t getCurrent_mA(void) const { return this->bts_->getCurrent_mA(); }
+            float getCurrent_A(void) const { return this->bts_->getCurrent_A(); }
             uint8_t getState(void) const { return this->bts_->getState(); }
             uint8_t getDutyCycle(void) const;
             uint8_t getOverCurrent(void) const { return this->bts_->getOverCurrent(); }

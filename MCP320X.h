@@ -26,6 +26,7 @@
 #define MCP320X_H
 
 #include <stdint.h>
+#include <chrono>
 #include "ErrorThrottle.h"
 
 namespace PowerBox
@@ -37,7 +38,7 @@ namespace PowerBox
      * may be chopped by a PWM (on-phase / off-phase) */
     struct SenseStats
     {
-        int n = 0;              // samples taken
+        int n = 0;              // valid samples; 0 = no measurement (more than half of the reads failed)
         float mean_mV = 0.f;    // mean of all samples
         float min_mV = 0.f;
         float max_mV = 0.f;
@@ -56,8 +57,11 @@ namespace PowerBox
             void begin(float vRef);
             uint8_t isConnected(void) const;
 
-            uint16_t analogRead(uint8_t ch) const;
-            uint16_t analogReadAverage(uint8_t ch, uint8_t n, uint16_t delay = 0) const;
+            /* false: not read (bus not open, retried every REOPEN_INTERVAL, or
+             * transfer failed) */
+            bool analogRead(uint8_t ch, uint16_t& raw) const;
+            /* Mean in whole mV, NaN if more than half of the reads failed */
+            float analogReadAverage(uint8_t ch, uint8_t n, uint16_t delay = 0) const;
             /* n samples (at most 255) with delay_us between them */
             void analogReadStats(uint8_t ch, uint8_t n, uint16_t delay_us, SenseStats& stats) const;
             float getFullScale_mV(void) const { return this->v_ref_ * 1e3f; }
@@ -71,11 +75,20 @@ namespace PowerBox
 
             SPIBus* spi_;
             const GPIOManager* gpio_;
-            uint8_t init_;
+            mutable uint8_t init_;
+
+            bool ready_(void) const;
+            bool failed_(void) const;
+
+            /* Retry interval for a bus that is not open; an open bus on which every
+             * transfer failed for that long is opened again as well */
+            static constexpr std::chrono::seconds REOPEN_INTERVAL{10};
+            mutable std::chrono::steady_clock::time_point next_open_;
+            mutable std::chrono::steady_clock::time_point last_ok_;
 
             float v_ref_;
             mutable ErrorThrottle sense_bus_throttle_;
-            mutable ErrorThrottle read_error_;
+            mutable ErrorThrottle read_error_{std::chrono::seconds(600)};
     };
 
     using MCP3202 = MCP320X_<2, 12>;

@@ -113,11 +113,11 @@ extern "C"
 
     typedef struct _PB_SUPPLY_STATUS
     {
-        float mainVoltage;                           /* Main supply voltage [V] */
-        float usbVoltage;                            /* USB supply voltage [V] */
-        float current;                               /* Total current draw [A] */
+        float mainVoltage;                           /* Main supply voltage [V]; NaN = unknown (ADC not readable) */
+        float usbVoltage;                            /* USB supply voltage [V]; NaN = unknown */
+        float current;                               /* Total current draw [A]; NaN = unknown (see below) */
         float averageAmperes;                        /* Average current draw [A] */
-        float ampereHours;                           /* Ampere hours [Ah] */
+        float ampereHours;                           /* Ampere hours [Ah], not counted while the current is unknown */
         float wattHours;                             /* Watt hours [Wh] */
     } PB_SUPPLY_STATUS;
 
@@ -137,11 +137,15 @@ extern "C"
      * without a switch (12 V port 0 of the PinsBox, supply) shows the real
      * current and sets the flag by the same rule while it applies, without a
      * shutdown. A measurement is skipped (the last current is kept) while the
-     * shared sense line is not idle before it (another sense output on). */
+     * shared sense line is not idle before it (another sense output on) or the
+     * ADC cannot be read: no software over current check then, the ports stay as
+     * they are (only the PROFET's own protection). After 5 skipped measurements in
+     * a row the current of a port that is on is NaN (unknown). An unreadable ADC is
+     * logged as error and opened again every 10 s. */
     typedef struct _PB_POWER_PORT_STATUS
     {
         int numPorts;                               /* Number of ports */
-        float current[PB_MAX_POWER_PORTS];          /* Current draw [A] */
+        float current[PB_MAX_POWER_PORTS];          /* Current draw [A]; NaN = unknown (see above) */
         int overcurrent[PB_MAX_POWER_PORTS];        /* Overcurrent flag */
         int readOnly[PB_MAX_POWER_PORTS];           /* Indicates if the port can be modified */
         int state[PB_MAX_POWER_PORTS];              /* Port state (ON/OFF), also reflects over current shutdowns */
@@ -164,7 +168,7 @@ extern "C"
     {
         int numPorts;                               /* Number of ports */
         int pwmResolution;                          /* PWM resolution (bit depth); 0 = no dew port */
-        float current[PB_MAX_DEW_PORTS];            /* Current draw [A], mean over the PWM */
+        float current[PB_MAX_DEW_PORTS];            /* Current draw [A], mean over the PWM; NaN = unknown */
         int overcurrent[PB_MAX_DEW_PORTS];          /* Overcurrent flag */
         float probe[PB_MAX_DEW_PORTS];              /* Probe temperature [°C], -127 = no valid value */
         int pwm[PB_MAX_DEW_PORTS];                  /* PWM value, raw (0 to 2^pwmResolution-1), not [%] */
@@ -174,8 +178,8 @@ extern "C"
     typedef struct _PB_BUCK_PORT_STATUS
     {
         int numPorts;                                /* Number of ports */
-        float current;                               /* Current draw [A] */
-        float voltage;                               /* Output voltage [V] */
+        float current;                               /* Current draw [A]; NaN = unknown (see above) */
+        float voltage;                               /* Output voltage [V]; NaN = unknown (ADC not readable) */
         int overcurrent;                             /* Overcurrent flag */
         float vset;                                  /* Set voltage [V] */
         float vmin;                                  /* Minimum voltage [V] */
@@ -187,7 +191,7 @@ extern "C"
     {
         int numPorts;                                /* Number of ports */
         int pwmResolution;                           /* PWM resolution (bit depth); 0 = no PWM port */
-        float current;                               /* Current draw [A], mean over the PWM */
+        float current;                               /* Current draw [A], mean over the PWM; NaN = unknown */
         int overcurrent;                             /* Overcurrent flag */
         int pwm;                                     /* PWM value, raw (0 to 2^pwmResolution-1), not [%] */
         int state;                                   /* Port state (ON/OFF), also reflects over current shutdowns */

@@ -60,7 +60,7 @@ namespace PowerBox
             void setState(uint8_t state, uint8_t dc);
             void setAutoMode(uint8_t mode);
 
-            uint16_t getCurrent_mA(void) const { return this->bts_->getCurrent_mA(); }
+            float getCurrent_A(void) const { return this->bts_->getCurrent_A(); }
             uint8_t getState(void) const { return (this->on_zero_ || this->bts_->getState() != 0) ? 1 : 0; }
             uint8_t getAutoMode(void) const { return this->auto_mode_; }
             uint8_t getDutyCycle(void) const;

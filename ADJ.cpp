@@ -64,8 +64,7 @@ namespace PowerBox
         this->bts_->setChannel(2);
         this->bts_->setSampling(10, 1);
 
-        this->voltage_supply_ = this->adc_->analogReadAverage(1, 5, 0) * (36e3 + 4.7e3) / 4.7e3;
-        this->updateMaxVoltage_();
+        this->setSupplyVoltage(this->adc_->analogReadAverage(1, 5, 0) * (36e3 + 4.7e3) / 4.7e3 * 0.001f);
 
         // Take the stored target first, so it is kept (and persisted again)
         // even if the DAC cannot be reached or the supply is too low right now
@@ -251,7 +250,11 @@ namespace PowerBox
 
     void BuckPort::setSupplyVoltage(float voltage)
     {
-        this->voltage_supply_ = voltage * 1000;
+        // Not measured (NaN): the last known supply still applies
+        if (std::isfinite(voltage))
+        {
+            this->voltage_supply_ = voltage * 1000;
+        }
         this->updateMaxVoltage_();
     }
 
