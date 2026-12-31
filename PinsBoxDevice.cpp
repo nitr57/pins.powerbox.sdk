@@ -808,8 +808,8 @@ namespace PowerBox
 
             // Load environment settings
             if (root["environment"].isObject()) {
-                this->temperatureOffset = root["environment"].get("temperatureOffset", 0.0).asFloat();
-                this->humidityOffset = root["environment"].get("humidityOffset", 0.0).asFloat();
+                this->temperatureOffset = CheckedOffset("temperature", root["environment"].get("temperatureOffset", 0.0).asFloat());
+                this->humidityOffset = CheckedOffset("humidity", root["environment"].get("humidityOffset", 0.0).asFloat());
             }
 
             // Load power port bootstrap states
@@ -855,6 +855,7 @@ namespace PowerBox
             }
         } catch (const std::exception &e) {
             PB_ERROR("LoadSettings: failed to read settings, using defaults (%s)", e.what());
+            MarkSettingsFile(SETTINGS_FILE, false);
             this->ResetProperties();
         }
     }

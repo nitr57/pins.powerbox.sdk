@@ -403,6 +403,7 @@ namespace PowerBox
             }
         } catch (const std::exception &e) {
             PB_ERROR("LoadSettings: failed to read settings, using defaults (%s)", e.what());
+            MarkSettingsFile(SETTINGS_FILE, false);
             this->ResetProperties();
         }
     }

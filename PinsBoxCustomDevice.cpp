@@ -510,6 +510,7 @@ namespace PowerBox
         catch (const std::exception &e)
         {
             PB_ERROR("PinsBoxCustom: failed to read settings, using defaults (%s)", e.what());
+            MarkSettingsFile(CUSTOM_SETTINGS_PATH, false);
             std::fill(std::begin(this->powerBootstrap), std::end(this->powerBootstrap), 0);
         }
     }

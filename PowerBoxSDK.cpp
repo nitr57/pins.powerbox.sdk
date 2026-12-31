@@ -288,7 +288,8 @@ PBAPI PB_ERROR_TYPE PBSetConfig(int id, PB_DEVICE_CONFIG *config)
 
     if (config->mask & MASK_PB_TEMPERATURE_OFFSET)
     {
-        if (config->temperatureOffset < -12.5f || config->temperatureOffset > 12.5f)
+        // Negated check, so NaN is invalid as well
+        if (!(config->temperatureOffset >= -12.5f && config->temperatureOffset <= 12.5f))
         {
             PB_ERROR("PBSetConfig: Temperature offset %.2f out of range [-12.5, 12.5]", config->temperatureOffset);
             return PB_ERROR_INVALID_PARAMETER;
@@ -304,7 +305,7 @@ PBAPI PB_ERROR_TYPE PBSetConfig(int id, PB_DEVICE_CONFIG *config)
 
     if(config->mask & MASK_PB_HUMIDITY_OFFSET)
     {
-        if(config->humidityOffset < -12.5f || config->humidityOffset > 12.5f)
+        if(!(config->humidityOffset >= -12.5f && config->humidityOffset <= 12.5f))
         {
             PB_ERROR("PBSetConfig: Humidity offset %.2f out of range [-12.5, 12.5]", config->humidityOffset);
             return PB_ERROR_INVALID_PARAMETER;
