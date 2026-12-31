@@ -92,6 +92,14 @@ namespace PowerBox
 
             virtual int GetDewState(int i) = 0;
             virtual bool SetDewState(int i, int state, int power) = 0;
+            /* New power, on/off state unchanged. Devices that switch off on their own
+             * (over current) override it to read the state and to apply the power
+             * under one lock, so that a shutdown in between is not undone. */
+            virtual bool SetDewPower(int i, int power)
+            {
+                int state = this->GetDewState(i);
+                return this->SetDewState(i, state, state != 0 ? power : 0);
+            }
             virtual int GetDewAutoMode(int i) = 0;
             virtual bool SetDewAutoMode(int i, int state) = 0;
             virtual float GetDewAutoThreshold(int i) = 0;
@@ -101,6 +109,8 @@ namespace PowerBox
 
             virtual int GetBuckState(void) = 0;
             virtual bool SetBuckState(int state, float target) = 0;
+            /* New target, on/off state unchanged (see SetDewPower) */
+            virtual bool SetBuckTarget(float target) { return this->SetBuckState(this->GetBuckState() != 0, target); }
             virtual int GetBuckBootState(void) = 0;
             virtual bool SetBuckBootState(int state) = 0;
             virtual float GetBuckSetVoltage(void) = 0;
@@ -108,6 +118,12 @@ namespace PowerBox
 
             virtual int GetPWMState(void) = 0;
             virtual bool SetPWMState(int state, int power) = 0;
+            /* New power, on/off state unchanged (see SetDewPower) */
+            virtual bool SetPWMPower(int power)
+            {
+                int state = this->GetPWMState();
+                return this->SetPWMState(state, state != 0 ? power : 0);
+            }
             virtual int GetPWMPower(void) = 0;
             virtual bool ResetPWMOvercurrent(void) = 0;
 

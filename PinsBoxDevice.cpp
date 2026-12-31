@@ -1184,11 +1184,29 @@ namespace PowerBox
 
     bool PinsBoxDevice::SetDewState(int i, int state, int power)
     {
-        std::lock_guard<std::mutex> lock(this->hwMutex_);
         if (i < 0 || i >= PINSBOX_NUM_DEW_PORTS) {
             return false;
         }
 
+        std::lock_guard<std::mutex> lock(this->hwMutex_);
+        return this->setDewStateLocked_(i, state, power);
+    }
+
+    bool PinsBoxDevice::SetDewPower(int i, int power)
+    {
+        if (i < 0 || i >= PINSBOX_NUM_DEW_PORTS) {
+            return false;
+        }
+
+        // State read and power applied under one lock: an over current shutdown
+        // in between must not be undone
+        std::lock_guard<std::mutex> lock(this->hwMutex_);
+        int state = this->dew_[i]->getState();
+        return this->setDewStateLocked_(i, state, state != 0 ? power : 0);
+    }
+
+    bool PinsBoxDevice::setDewStateLocked_(int i, int state, int power)
+    {
         // On auto mode, do nothing
         if (dewAuto[i]) {
             return false;
@@ -1263,16 +1281,34 @@ namespace PowerBox
         bool ok;
         {
             std::lock_guard<std::mutex> lock(this->hwMutex_);
-            ok = this->buck_->setState(state != 0, target);
-            this->buckState = this->buck_->getState();
-            // Switching clears the over current flag: show it at once
-            this->buckOvercurrent = this->buck_->getOverCurrent() ? 1 : 0;
-            // Report and persist the target the port really uses, a rejected
-            // target must not be applied again at the next boot
-            this->buckVset = this->buck_->getTargetVoltage();
-            this->buckOvervoltage = this->buck_->getOverVoltage() ? 1 : 0;
+            ok = this->setBuckStateLocked_(state, target);
         }
         SaveSettings();
+        return ok;
+    }
+
+    bool PinsBoxDevice::SetBuckTarget(float target)
+    {
+        bool ok;
+        {
+            // See SetDewPower
+            std::lock_guard<std::mutex> lock(this->hwMutex_);
+            ok = this->setBuckStateLocked_(this->buck_->getState(), target);
+        }
+        SaveSettings();
+        return ok;
+    }
+
+    bool PinsBoxDevice::setBuckStateLocked_(int state, float target)
+    {
+        bool ok = this->buck_->setState(state != 0, target);
+        this->buckState = this->buck_->getState();
+        // Switching clears the over current flag: show it at once
+        this->buckOvercurrent = this->buck_->getOverCurrent() ? 1 : 0;
+        // Report and persist the target the port really uses, a rejected
+        // target must not be applied again at the next boot
+        this->buckVset = this->buck_->getTargetVoltage();
+        this->buckOvervoltage = this->buck_->getOverVoltage() ? 1 : 0;
         return ok;
     }
 
@@ -1295,6 +1331,19 @@ namespace PowerBox
     bool PinsBoxDevice::SetPWMState(int state, int power)
     {
         std::lock_guard<std::mutex> lock(this->hwMutex_);
+        return this->setPWMStateLocked_(state, power);
+    }
+
+    bool PinsBoxDevice::SetPWMPower(int power)
+    {
+        // See SetDewPower
+        std::lock_guard<std::mutex> lock(this->hwMutex_);
+        int state = this->pwm_->getState();
+        return this->setPWMStateLocked_(state, state != 0 ? power : 0);
+    }
+
+    bool PinsBoxDevice::setPWMStateLocked_(int state, int power)
+    {
         this->pwm_->setState(state, power);
 
         // Report what the hardware really does (power is not range checked);

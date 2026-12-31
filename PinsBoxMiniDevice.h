@@ -119,6 +119,7 @@ namespace PowerBox
 
             virtual int GetDewState(int i);
             virtual bool SetDewState(int i, int state, int power);
+            virtual bool SetDewPower(int i, int power);
             virtual int GetDewAutoMode(int i) { return dewAuto[i]; }
             virtual bool SetDewAutoMode(int i, int state);
             virtual float GetDewAutoThreshold(int i) { return dewThreshold[i]; }
@@ -136,6 +137,7 @@ namespace PowerBox
 
             virtual int GetPWMState(void);
             virtual bool SetPWMState(int state, int power);
+            virtual bool SetPWMPower(int power);
             virtual int GetPWMPower(void) { return this->pwmPWM; }
             virtual bool ResetPWMOvercurrent(void)                                  { return false; }
 
@@ -154,6 +156,10 @@ namespace PowerBox
             virtual void DHT22ThreadFunc();
 
         private:
+            // Set the port state, hwMutex_ held by the caller
+            bool setDewStateLocked_(int i, int state, int power);
+            bool setPWMStateLocked_(int state, int power);
+
             void ResetProperties(void);
             std::string GetFullSerial(void);
             void GetDHT22Data(void);

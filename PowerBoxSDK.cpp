@@ -698,7 +698,11 @@ PBAPI PB_ERROR_TYPE PBSetDewPortConfig(int id, PB_DEW_PORT_CONFIG *config)
         // When turning off, also set power to 0
         newPower = (newState == 0) ? 0 : newPower;
 
-        if (!device->SetDewState(config->index, newState, newPower))
+        // Without MASK_PORT_ENABLE a port that is on keeps its state as it is when the
+        // power is applied, not as read above: it may have been switched off by an
+        // over current in between
+        bool keepState = !(config->mask & MASK_PORT_ENABLE) && newState != 0;
+        if (!(keepState ? device->SetDewPower(config->index, newPower) : device->SetDewState(config->index, newState, newPower)))
         {
             PB_ERROR("PBSetDewPortConfig: Failed to set dew state on port %d", config->index);
             return PB_ERROR_COMMUNICATION;
@@ -821,7 +825,11 @@ PBAPI PB_ERROR_TYPE PBSetBuckPortConfig(int id, PB_BUCK_PORT_CONFIG *config)
 
     if (config->mask & MASK_PORT_ENABLE || config->mask & MASK_PORT_VOLTAGE)
     {
-        if (!device->SetBuckState(newState, newTarget))
+        // Without MASK_PORT_ENABLE a port that is on keeps its state as it is when the
+        // target is applied, not as read above: it may have been switched off by an
+        // over current in between
+        bool keepState = !(config->mask & MASK_PORT_ENABLE) && newState != 0;
+        if (!(keepState ? device->SetBuckTarget(newTarget) : device->SetBuckState(newState, newTarget)))
         {
             PB_ERROR("PBSetBuckPortConfig: Failed to set buck state, enabled=%d, voltage=%.2fV", newState, newTarget);
             return PB_ERROR_COMMUNICATION;
@@ -925,7 +933,11 @@ PBAPI PB_ERROR_TYPE PBSetPWMPortConfig(int id, PB_PWM_PORT_CONFIG *config)
         // When turning off, also set power to 0
         newPower = (newState == 0) ? 0 : newPower;
 
-        if (!device->SetPWMState(newState, newPower))
+        // Without MASK_PORT_ENABLE a port that is on keeps its state as it is when the
+        // power is applied, not as read above: it may have been switched off by an
+        // over current in between
+        bool keepState = !(config->mask & MASK_PORT_ENABLE) && newState != 0;
+        if (!(keepState ? device->SetPWMPower(newPower) : device->SetPWMState(newState, newPower)))
         {
             PB_ERROR("PBSetPWMPortConfig: Failed to set PWM state");
             return PB_ERROR_COMMUNICATION;

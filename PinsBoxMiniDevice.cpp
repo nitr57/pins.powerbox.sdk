@@ -827,7 +827,24 @@ namespace PowerBox
         }
 
         std::lock_guard<std::mutex> lock(this->hwMutex_);
+        return this->setDewStateLocked_(i, state, power);
+    }
 
+    bool PinsBoxMiniDevice::SetDewPower(int i, int power)
+    {
+        if (i < 0 || i >= PINSBOXMINI_NUM_DEW_PORTS) {
+            return false;
+        }
+
+        // State read and power applied under one lock: an over current shutdown
+        // in between must not be undone
+        std::lock_guard<std::mutex> lock(this->hwMutex_);
+        int state = this->dew_[i]->getState();
+        return this->setDewStateLocked_(i, state, state != 0 ? power : 0);
+    }
+
+    bool PinsBoxMiniDevice::setDewStateLocked_(int i, int state, int power)
+    {
         // On auto mode, do nothing
         if (dewAuto[i]) {
             return false;
@@ -907,6 +924,19 @@ namespace PowerBox
     bool PinsBoxMiniDevice::SetPWMState(int state, int power)
     {
         std::lock_guard<std::mutex> lock(this->hwMutex_);
+        return this->setPWMStateLocked_(state, power);
+    }
+
+    bool PinsBoxMiniDevice::SetPWMPower(int power)
+    {
+        // See SetDewPower
+        std::lock_guard<std::mutex> lock(this->hwMutex_);
+        int state = this->pwm_->getState();
+        return this->setPWMStateLocked_(state, state != 0 ? power : 0);
+    }
+
+    bool PinsBoxMiniDevice::setPWMStateLocked_(int state, int power)
+    {
         this->pwm_->setState(state, power);
 
         // Report what the hardware really does (power is not range checked);

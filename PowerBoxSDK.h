@@ -425,6 +425,9 @@ extern "C"
      * PinsBox / PinsBox Mini: enabled with power 0 is reported as on, but the
      * heater switch is off; a later power change switches it on again. PinsBox:
      * after a restart of the process such a port is off.
+     * A power without MASK_PORT_ENABLE never switches a port on: if it was
+     * switched off by an over current, also while the call runs, it stays off.
+     * The same applies to the buck target and the PWM port power.
      * PinsBox / PinsBox Mini: auto mode on/off is bumpless. Switching auto mode
      * off keeps the duty the regulation had last (read the configuration again
      * for it). Switching it on keeps the current output as the hold value (see
